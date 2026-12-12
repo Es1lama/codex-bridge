@@ -1,6 +1,9 @@
 ---
 name: codex-bridge
-description: 启动并长期维护命名的 Codex CLI 持久会话（如 codex1），附带实时 HTML 监控页面（展示发送内容、思考链、工具调用、双格式 KaTeX 公式、插话打断 Steer 与 cc-switch 自动重载）。当用户要求“开一个 codex cli 长期维护”“和 codex 一起工作”“转发 codex1：消息”或需要实时可视化的持久 Codex 协作会话时使用。
+description: 启动并长期维护命名的 Codex CLI 持久会话（如 codex1），附带实时 HTML 监控页面（展示发送内容、思考链、工具调用、双格式 KaTeX 公式、插话打断 Steer 与 cc-switch 自动重载）。当用户显式调用 @codex-bridge 或要求启用时使用。
+disable-model-invocation: true
+metadata:
+  opencode/autoinvoke: false
 ---
 
 # Codex Bridge（持久 Codex 会话 + 实时 HTML 监控）
