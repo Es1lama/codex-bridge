@@ -1,0 +1,7 @@
+.DS_Store
+*.log
+state.json
+turns.json
+events.jsonl
+.codex-bridge/
+node_modules/
