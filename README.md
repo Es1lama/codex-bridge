@@ -1,68 +1,58 @@
-# codex-bridge
+# Codex Bridge
 
-An Agent Skill (shared by **OpenCode** and **Antigravity / AGY**) for piloting long-lived named **Codex CLI** (`codex app-server`) sessions with a zero-dependency real-time HTML monitor.
+**让人和其他 Agent 一起操作同一个 Codex CLI 会话。** 你可以在浏览器里直接给 Codex 发消息、看回复，也可以让 Antigravity（AGY）、OpenCode 或任何能执行本地命令的 Agent 向同一线程发 prompt、查看进度、接着追问。大家看到的是同一份会话记录，Codex 保留前面的上下文。
 
-## Features
+## 为什么用它
 
-- **Persistent Named Sessions**: Manages long-lived `codex app-server --stdio` threads (`codex1`, `codex2`, ...) with persistent `state.json`, `turns.json`, and `events.jsonl`.
-- **Real-Time HTML Live Monitor** (pure Node.js built-ins + SSE, zero external npm dependencies):
-  - Live streaming of sent prompts, reasoning/thinking, shell commands, file diffs, MCP/tool calls, final Markdown responses, and raw JSON-RPC protocol stream.
-  - **Dual-format Offline KaTeX**: Vendored local KaTeX rendering both `\[...\]` / `\(...\)` and `$$...$$` / `$...$` while protecting currency (`$0.03`, `$140`, etc.) and code blocks.
-  - **Mid-Turn Steer (插话打断)**: Sending a message while Codex is streaming injects cleanly as an inline Steer card inside the active turn and marks the interrupted partial reply.
-  - **Selection-Safe Native Scroll + One-Click Copy**: Native document scroll with smart bottom-pinning, active-selection DOM protection, and per-message copy buttons.
-- **Provider & `cc-switch` Auto-Reload**: Auto-detects active model and `model_provider` from `~/.codex/config.toml` and watches `~/.codex/config.toml` & `auth.json` for seamless reload.
+- **把意图变成可执行的 prompt。** 描述目标和已有材料往往比写一条完整指令容易。可以先让 AGY 里的 Gemini 把要求整理成任务范围、执行步骤和验收条件，确认后交给 Codex。你也可以跳过这一步，直接在网页里输入。
+- **执行到一半就能检查和纠偏。** Codex 有时会略过检查步骤、提前汇报完成，或者误读某个 Skill。人或其他 Agent 可以核对发出的 prompt、Codex 读过的文件、执行的命令和工具结果。例如输出质量变差时，让 Gemini 对照 Skill 原文和执行记录，定位哪条规则被理解错了，再把具体纠正发回同一线程。Codex 正在运行时可以插话，必要时也可以中断。
+- **把 Codex 当作另一个 Agent 的子 Agent。** 主 Agent 可以把一个子任务分配给具名的 Codex 会话，通过命令读取结果、发现遗漏后补发指令，再汇总结果。你可以打开同一个会话查看执行过程并随时加入。
 
-## Requirements
+## 安装
 
-- `codex` CLI (with `codex app-server` support)
-- Node.js 18+
-- Python 3 (used only by the CLI helper for JSON encoding)
-
-## Install & Share Across OpenCode and AGY
-
-Clone into your canonical shared skills directory and symlink to AGY so both tools share one single copy:
+需要已登录的 Codex CLI（支持 `codex app-server`）、Node.js 18+、Python 3、Bash 和 curl。Bridge 使用本地 Codex 的配置，网页运行无需安装 npm 包。[Codex App Server 文档](https://learn.chatgpt.com/docs/app-server)
 
 ```bash
+mkdir -p ~/.agents/skills
 git clone https://github.com/Es1lama/codex-bridge.git ~/.agents/skills/codex-bridge
-chmod +x ~/.agents/skills/codex-bridge/scripts/codex-bridge.sh
-
-# Share the exact same directory with Antigravity (AGY)
-mkdir -p ~/.gemini/config/skills ~/.gemini/antigravity-cli/skills
-ln -sfn ~/.agents/skills/codex-bridge ~/.gemini/config/skills/codex-bridge
-ln -sfn ~/.agents/skills/codex-bridge ~/.gemini/antigravity-cli/skills/codex-bridge
 ```
 
-## Quick Usage
+OpenCode 可以从 `~/.agents/skills` 读取这个 Skill。AGY 可以把入口链接到同一目录，已有入口可以先查看其指向。安装后在 Agent 里显式要求使用 `codex-bridge`，也可以直接运行脚本。[OpenCode Skill 文档](https://opencode.ai/docs/skills/#discovery)
 
 ```bash
-# Start a persistent session + web monitor (http://127.0.0.1:47821)
-~/.agents/skills/codex-bridge/scripts/codex-bridge.sh start \
-  --name codex1 \
-  --port 47821 \
-  --cwd "$(pwd)" \
-  --model gpt-6.3-astra \
-  --effort high
-
-# Send a prompt (or mid-turn steer if currently running)
-~/.agents/skills/codex-bridge/scripts/codex-bridge.sh send --port 47821 "Hello Codex"
-
-# Check status / read latest output / switch model / stop
-~/.agents/skills/codex-bridge/scripts/codex-bridge.sh status --port 47821
-~/.agents/skills/codex-bridge/scripts/codex-bridge.sh last --port 47821
-~/.agents/skills/codex-bridge/scripts/codex-bridge.sh config --port 47821 --model gpt-6.3-astra --effort high
-~/.agents/skills/codex-bridge/scripts/codex-bridge.sh stop --port 47821
+mkdir -p ~/.gemini/config/skills ~/.gemini/antigravity-cli/skills
+ln -s ~/.agents/skills/codex-bridge ~/.gemini/config/skills/codex-bridge
+ln -s ~/.agents/skills/codex-bridge ~/.gemini/antigravity-cli/skills/codex-bridge
 ```
 
-## Repository Structure
+## 开始协作
 
-```text
-codex-bridge/
-├── SKILL.md                  # Concise skill specification (OpenCode + AGY shared)
-├── README.md
-├── LICENSE
-└── scripts/
-    ├── codex-bridge.sh       # CLI wrapper (start/status/send/last/config/interrupt/restart/stop)
-    ├── server.mjs            # Persistent codex app-server JSON-RPC + HTTP/SSE bridge
-    ├── index.html            # Live HTML monitor UI
-    └── vendor/katex/         # Local vendored KaTeX + fonts (offline-ready)
+在要交给 Codex 的项目目录运行：
+
+```bash
+bridge="$HOME/.agents/skills/codex-bridge/scripts/codex-bridge.sh"
+"$bridge" start --name codex1 --port 47821 --cwd "$PWD"
 ```
+
+打开 [本地监控页](http://127.0.0.1:47821/)，就可以直接发消息和查看 Codex 运行。让 AGY 或 OpenCode 接手时，把会话端口交给它，并让它为发送的消息标明来源：
+
+```bash
+"$bridge" send --port 47821 --sender "AGY" - < prompt.txt
+"$bridge" status --port 47821
+"$bridge" last --port 47821
+```
+
+`status` 显示线程和运行状态，`last` 显示最近一轮的回复及状态。需要完整记录时，可以读网页，或通过本机 `/api/state` 读取会话、通过 `/api/events` 订阅实时事件。要开多个会话，使用不同的 `--name` 和 `--port`。用 `"$bridge" stop --port 47821` 关闭服务，之后可以用相同的项目目录和实例名启动并恢复线程。
+
+## 其他功能
+
+- **实时监控**显示发出的 prompt、回复、Codex 提供的推理摘要、命令和工具输出、文件变更和原始事件。长会话支持分页、复制、离线 KaTeX 和子 Agent 活动分组。
+- **会话控制**支持中途插话、中断、重试和重载。可以为后续轮次切换模型、推理强度和支持的速度档。Bridge 也会监听本机 Codex 的 Provider 和认证配置变化。
+- **OpenCode 原文转达**可以从兼容的本地会话数据库里选择指定的用户消息，先预览，再发送给指定 Codex 线程。[查看转达命令](SKILL.md#接手已有会话)
+- **手机访问**可选。通过限时 HTTPS 转发和本机配对访问指定线程。[查看手机使用方式](SKILL.md#手机远程使用)
+
+会话记录默认保存在项目的 `.codex-bridge/<name>/`，其中可能包含 prompt、工具输出和项目数据。桌面接口监听本机回环地址。
+
+## English summary
+
+Codex Bridge gives humans and agents a shared, persistent Codex CLI thread. Type directly in the browser, let Gemini or another model draft a better prompt, or delegate work to Codex from OpenCode, AGY, or any agent with shell access. The live transcript makes it possible to see which instructions and tools Codex acted on, investigate skipped steps or misunderstood skills, and steer the same turn while it runs.

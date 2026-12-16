@@ -5,3 +5,5 @@ turns.json
 events.jsonl
 .codex-bridge/
 node_modules/
+__pycache__/
+*.py[cod]

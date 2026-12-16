@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>codex1 · Live Monitor (gpt-6.3-astra high)</title>
+  <title>codex1 · Live Monitor (gpt-6.3-astra ultra)</title>
   <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
   <script src="/vendor/katex/katex.min.js"></script>
   <style>
@@ -20,6 +20,7 @@
       --red: #f85149;
       --purple: #bc8cff;
       --cyan: #39c5cf;
+      --nav-width: 268px;
       --raw-width: 390px;
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
@@ -29,14 +30,14 @@
       background: var(--bg);
       color: var(--text);
       font-family: var(--font-sans);
+      overflow-x: clip;
     }
     body {
       margin: 0;
       background: var(--bg);
       color: var(--text);
       min-height: 100vh;
-      overflow-x: hidden;
-      overflow-y: auto;
+      overflow-x: clip;
     }
 
     /* Sticky Top Header */
@@ -107,8 +108,55 @@
     }
     .pill.model { color: var(--purple); border-color: rgba(188,140,255,0.35); }
     .pill.effort { color: var(--cyan); border-color: rgba(57,197,207,0.35); }
+    .pill.tier { color: var(--yellow); border-color: rgba(210,153,34,0.45); background: rgba(210,153,34,0.12); }
     .pill.sse-ok { color: var(--green); border-color: rgba(63,185,80,0.35); }
     .pill.sse-bad { color: var(--red); border-color: rgba(248,81,73,0.35); }
+
+    /* Web UI Model / Effort / Fast Switcher (desktop only; phone keeps readonly pills) */
+    .cfg-picker {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .pill-readonly { display: none; }
+    #topHeader:has(#phones) .cfg-picker { display: none; }
+    #topHeader:has(#phones) .pill-readonly { display: inline-block; }
+    select.pill-select {
+      appearance: auto;
+      font-size: 11.5px;
+      padding: 2px 8px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-family: var(--font-mono);
+      cursor: pointer;
+      outline: none;
+      max-width: 220px;
+    }
+    select.pill-select.model { color: var(--purple); border-color: rgba(188,140,255,0.42); }
+    select.pill-select.effort { color: var(--cyan); border-color: rgba(57,197,207,0.42); }
+    select.pill-select:hover, select.pill-select:focus { border-color: var(--accent); }
+    select.pill-select:disabled { opacity: 0.6; cursor: wait; }
+    button.pill-toggle {
+      font-size: 11.5px;
+      padding: 2px 9px;
+      height: 24px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-family: var(--font-mono);
+    }
+    button.pill-toggle.fast-on {
+      color: var(--yellow);
+      border-color: rgba(210,153,34,0.65);
+      background: rgba(210,153,34,0.16);
+      font-weight: 600;
+    }
+    button.pill-toggle:disabled { opacity: 0.55; cursor: wait; }
 
     .controls {
       display: flex;
@@ -144,15 +192,485 @@
     .main-pane {
       width: 100%;
       min-height: calc(100vh - 52px);
-      transition: padding-right 0.15s ease;
+      transition: padding-left 0.15s ease, padding-right 0.15s ease;
     }
-    @media (min-width: 1200px) {
+    @media (min-width: 1060px) {
+      body.nav-open .main-pane {
+        padding-left: var(--nav-width);
+      }
+      body.nav-open .composer {
+        padding-left: calc(var(--nav-width) + 16px);
+      }
+    }
+    @media (min-width: 1280px) {
       body.raw-open .main-pane {
         padding-right: var(--raw-width);
       }
       body.raw-open .composer {
         padding-right: calc(var(--raw-width) + 16px);
       }
+    }
+
+    /* Left User-Message Boundary Jump Sidebar */
+    .nav-pane {
+      position: fixed;
+      top: 52px;
+      left: 0;
+      bottom: 0;
+      width: min(var(--nav-width), 88vw);
+      border-right: 1px solid var(--border);
+      background: #0b0f15;
+      display: flex;
+      flex-direction: column;
+      z-index: 26;
+      box-shadow: 8px 0 24px rgba(0, 0, 0, 0.42);
+    }
+    .nav-pane.hidden { display: none; }
+    .nav-header {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      flex-shrink: 0;
+      background: rgba(22, 27, 34, 0.92);
+    }
+    .nav-header-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .nav-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .nav-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 5px;
+    }
+    .nav-filter-group, .nav-step-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .nav-chip-btn {
+      padding: 2px 7px;
+      font-size: 11px;
+      border-radius: 5px;
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+    .nav-chip-btn.active {
+      color: var(--accent);
+      border-color: rgba(88, 166, 255, 0.55);
+      background: rgba(88, 166, 255, 0.14);
+      font-weight: 600;
+    }
+    .nav-hint {
+      font-size: 11px;
+      color: var(--muted);
+      padding: 6px 10px 2px;
+    }
+    .nav-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      overscroll-behavior: contain;
+    }
+    .nav-empty {
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      padding: 28px 10px;
+    }
+    .nav-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 1px solid #21262d;
+      border-left: 3px solid transparent;
+      border-radius: 7px;
+      padding: 7px 9px;
+      margin-bottom: 6px;
+      background: #121720;
+      color: var(--text);
+      cursor: pointer;
+      white-space: normal;
+      transition: border-color 0.12s ease, background 0.12s ease;
+    }
+    .nav-item:hover {
+      border-color: rgba(88, 166, 255, 0.5);
+      background: #161d28;
+      color: var(--text);
+    }
+    .nav-item.active {
+      border-color: rgba(88, 166, 255, 0.55);
+      border-left-color: var(--accent);
+      background: rgba(88, 166, 255, 0.11);
+      color: var(--text);
+    }
+    .nav-item.is-steer {
+      border-left-color: rgba(210, 153, 34, 0.55);
+    }
+    .nav-item.is-steer.active {
+      border-color: rgba(210, 153, 34, 0.7);
+      border-left-color: var(--yellow);
+      background: rgba(210, 153, 34, 0.12);
+    }
+    .nav-item-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .nav-tag {
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 10px;
+    }
+    .nav-tag.mine { background: rgba(88, 166, 255, 0.16); color: var(--accent); }
+    .nav-tag.steer { background: rgba(210, 153, 34, 0.18); color: var(--yellow); }
+    .nav-tag.agent { background: rgba(139, 148, 158, 0.16); color: var(--muted); }
+    .nav-page-pill {
+      padding: 0 5px;
+      border-radius: 4px;
+      border: 1px solid #2b313a;
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--cyan);
+    }
+    .nav-item-preview {
+      font-size: 12px;
+      line-height: 1.45;
+      color: #d0d7de;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
+    .js-msg-boundary {
+      scroll-margin-top: 72px;
+    }
+    /* Isolate UI chrome & duplicate KaTeX MathML from text selection so dragging never jumps out of replies */
+    #topHeader, #navPane, #rawPane .raw-header, .pager-bar, .turn-head,
+    .prompt-label, .assistant-label, .assistant-foot,
+    .subagent-head, .subagent-conclusion-head, .subagent-overview, .subagent-chip,
+    details > summary, button, .katex-mathml {
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .assistant-box .markdown, .subagent-conclusion .markdown,
+    .prompt-text, pre.code-out, .reasoning-body {
+      user-select: text;
+      -webkit-user-select: text;
+      cursor: text;
+    }
+    /* During active drag-selection inside #timeline, pass pointer hit-testing straight through fixed bars */
+    body.dragging-selection #topHeader,
+    body.dragging-selection #navPane,
+    body.dragging-selection #rawPane,
+    body.dragging-selection #composerBar {
+      pointer-events: none !important;
+    }
+    .assistant-foot {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px dashed rgba(63, 185, 80, 0.2);
+      display: flex;
+      justify-content: flex-end;
+    }
+    button.copy-reply-btn {
+      color: #c9d1d9;
+      border-color: rgba(88, 166, 255, 0.32);
+      background: rgba(88, 166, 255, 0.08);
+    }
+    button.copy-reply-btn:hover {
+      color: #ffffff;
+      border-color: var(--accent);
+      background: rgba(88, 166, 255, 0.22);
+    }
+    @keyframes jumpFlash {
+      0% { box-shadow: 0 0 0 2px var(--accent), 0 0 22px rgba(88, 166, 255, 0.55); }
+      100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0); }
+    }
+    .jump-flash {
+      animation: jumpFlash 1.4s ease-out;
+    }
+
+    /* Pagination Bar (1.3x Single-Page Budget) */
+    .pager-bar {
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: rgba(22, 27, 34, 0.92);
+      padding: 9px 13px;
+      margin-bottom: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 12px;
+      flex-wrap: wrap;
+      font-size: 12px;
+    }
+    .pager-bar.pager-bottom {
+      margin-top: 6px;
+      margin-bottom: 18px;
+    }
+    .pager-info {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      color: var(--muted);
+    }
+    .pager-title {
+      font-weight: 600;
+      color: var(--text);
+      font-family: var(--font-mono);
+    }
+    .pager-meter {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .pager-track {
+      width: 74px;
+      height: 6px;
+      border-radius: 999px;
+      background: #21262d;
+      overflow: clip;
+      display: inline-block;
+    }
+    .pager-fill {
+      height: 100%;
+      border-radius: 999px;
+      background: var(--accent);
+    }
+    .pager-fill.warn { background: var(--yellow); }
+    .pager-fill.high { background: var(--purple); }
+    .pager-actions {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .page-pill-btn {
+      padding: 3px 8px;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      border-radius: 6px;
+    }
+    .page-pill-btn.active {
+      border-color: var(--accent);
+      background: rgba(88, 166, 255, 0.18);
+      color: var(--accent);
+      font-weight: 600;
+    }
+    .page-pill-btn.live-alert {
+      border-color: rgba(63, 185, 80, 0.65);
+      color: var(--green);
+    }
+
+    /* Sub-Agent Grouping & Nested Cards */
+    .subagent-overview {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding: 7px 11px;
+      margin-bottom: 11px;
+      border-radius: 7px;
+      border: 1px solid rgba(188, 140, 255, 0.28);
+      background: rgba(188, 140, 255, 0.06);
+      font-size: 12px;
+    }
+    .subagent-overview-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .subagent-overview-title {
+      color: var(--purple);
+      font-weight: 600;
+      font-size: 11.5px;
+      margin-right: 2px;
+    }
+    .subagent-jump-pill {
+      padding: 2px 7px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      border-radius: 999px;
+      border: 1px solid rgba(188, 140, 255, 0.35);
+      background: rgba(22, 27, 34, 0.85);
+      color: var(--text);
+      cursor: pointer;
+    }
+    .subagent-jump-pill:hover {
+      border-color: var(--purple);
+      color: var(--purple);
+    }
+    .subagent-jump-pill.st-completed { border-color: rgba(63, 185, 80, 0.42); color: #aff5b4; }
+    .subagent-jump-pill.st-running { border-color: rgba(88, 166, 255, 0.6); color: var(--accent); }
+    .subagent-jump-pill.st-interrupted, .subagent-jump-pill.st-failed { border-color: rgba(210, 153, 34, 0.5); color: var(--yellow); }
+
+    .subagent-card {
+      border: 1px solid rgba(188, 140, 255, 0.32);
+      border-left: 3px solid var(--purple);
+      border-radius: 8px;
+      background: #121722;
+      padding: 11px 13px;
+      margin-bottom: 10px;
+      scroll-margin-top: 72px;
+    }
+    .subagent-card.st-running {
+      border-left-color: var(--accent);
+      border-color: rgba(88, 166, 255, 0.42);
+    }
+    .subagent-card.st-interrupted, .subagent-card.st-failed {
+      border-left-color: var(--yellow);
+    }
+    .subagent-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .subagent-head-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+    .badge.subagent {
+      background: rgba(188, 140, 255, 0.18);
+      color: var(--purple);
+      font-weight: 600;
+    }
+    .subagent-name {
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #f0f6fc;
+    }
+    .subagent-path {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .subagent-model-pill {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      padding: 1px 6px;
+      border-radius: 999px;
+      border: 1px solid rgba(57, 197, 207, 0.3);
+      color: var(--cyan);
+      background: rgba(57, 197, 207, 0.08);
+    }
+    .subagent-head-right {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+    }
+    .subagent-live-ticker {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--accent);
+      background: rgba(88, 166, 255, 0.08);
+      border: 1px solid rgba(88, 166, 255, 0.25);
+      border-radius: 6px;
+      padding: 6px 9px;
+      margin-bottom: 8px;
+      overflow: clip;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .subagent-conclusion {
+      border: 1px solid rgba(63, 185, 80, 0.28);
+      background: #0e151d;
+      border-radius: 7px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .subagent-conclusion-head {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--green);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    details.subagent-steps {
+      border: 1px solid #262c36;
+      border-radius: 7px;
+      background: rgba(13, 17, 23, 0.65);
+    }
+    details.subagent-steps > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 7px 10px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+    details.subagent-steps > summary::-webkit-details-marker { display: none; }
+    details.subagent-steps > summary:hover { color: var(--text); }
+    .subagent-steps-body {
+      border-top: 1px solid #21262d;
+      padding: 9px 10px 3px;
+    }
+    .subagent-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 5px 10px;
+      margin-bottom: 8px;
+      border-radius: 6px;
+      border: 1px dashed rgba(188, 140, 255, 0.26);
+      background: rgba(188, 140, 255, 0.04);
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      color: var(--muted);
+    }
+    .subagent-chip .chip-main {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      min-width: 0;
+      overflow: clip;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .timeline {
@@ -349,7 +867,7 @@
       font-family: var(--font-mono);
       font-size: 12px;
       color: var(--text);
-      overflow: hidden;
+      overflow: clip;
       text-overflow: ellipsis;
       white-space: nowrap;
     }
@@ -372,9 +890,9 @@
       font-size: 12px;
       line-height: 1.5;
       white-space: pre-wrap;
+      overflow-wrap: anywhere;
       word-break: break-word;
-      max-height: 420px;
-      overflow-y: auto;
+      overflow: visible;
       color: #d0d7de;
     }
     .reasoning-body {
@@ -433,38 +951,49 @@
       padding: 2px 5px;
       border-radius: 4px;
     }
+    /* NO overflow:auto/scroll/hidden inside .markdown — eliminates Chromium nested-scroller runaway selection autoscroll! */
     .markdown pre {
       background: #090d12;
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 10px 12px;
-      overflow-x: auto;
+      overflow: visible;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .markdown pre code {
       background: none;
       padding: 0;
       font-size: 12px;
+      white-space: inherit;
     }
     .markdown .table-wrap {
-      overflow-x: auto;
+      overflow: visible;
       margin: 10px 0;
     }
     .markdown table {
       border-collapse: collapse;
       width: 100%;
+      max-width: 100%;
       font-size: 13px;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .markdown th, .markdown td {
       border: 1px solid var(--border);
       padding: 6px 10px;
       text-align: left;
+      overflow-wrap: anywhere;
+      word-break: break-word;
     }
     .markdown th { background: var(--surface-2); }
 
-    /* KaTeX Math Styling */
+    /* KaTeX Math Styling — overflow:visible prevents nested ScrollableArea autoscroll trap */
     .math-display {
-      overflow-x: auto;
-      overflow-y: hidden;
+      overflow: visible;
+      max-width: 100%;
+      overflow-wrap: anywhere;
       margin: 12px 0;
       padding: 10px 12px;
       text-align: center;
@@ -567,8 +1096,14 @@
         <span id="statusDot" class="dot starting"></span>
         <span id="instanceName">codex1</span>
       </div>
-      <span id="modelPill" class="pill model">gpt-6.3-astra</span>
-      <span id="effortPill" class="pill effort">high</span>
+      <span id="modelPill" class="pill model pill-readonly">gpt-6.3-astra</span>
+      <span id="effortPill" class="pill effort pill-readonly">ultra</span>
+      <span id="tierPill" class="pill tier pill-readonly" style="display:none">⚡ Fast</span>
+      <div id="cfgPicker" class="cfg-picker">
+        <select id="modelSelect" class="pill-select model" title="切换模型（下一轮/当前线程生效，无需重启）"></select>
+        <select id="effortSelect" class="pill-select effort" title="切换推理强度（low/medium/high/xhigh/max/ultra/persistent）"></select>
+        <button id="btnFastTier" type="button" class="pill-toggle" title="切换 Fast 加速档（priority · 2x 速度）">⚡ Fast: 关</button>
+      </div>
       <span id="providerPill" class="pill" title="Active Codex Provider">provider: -</span>
       <span id="statusPill" class="pill">starting</span>
       <span id="threadPill" class="pill" title="Thread ID">thread: -</span>
@@ -576,6 +1111,7 @@
       <span id="ssePill" class="pill sse-bad">SSE: connecting...</span>
     </div>
     <div class="controls">
+      <button id="btnNav" title="打开/收起我的发言边界跳转栏（Alt+↑ / Alt+↓ 快速跳上一条/下一条）">我的发言 (0)</button>
       <button id="btnAutoScroll" class="active">自动滚动: 开</button>
       <button id="btnExpandAll">展开工具</button>
       <button id="btnCollapseAll">折叠工具</button>
@@ -585,6 +1121,28 @@
       <button id="btnInterrupt" class="danger">中断</button>
     </div>
   </header>
+
+  <aside id="navPane" class="nav-pane hidden" aria-label="我的发言边界导航">
+    <div class="nav-header">
+      <div class="nav-header-top">
+        <span class="nav-title">💬 发言边界跳转</span>
+        <div class="nav-step-group">
+          <button id="btnPrevMsg" type="button" class="mini-btn" title="跳到上一条发言边界 (Alt+↑)">↑ 上条</button>
+          <button id="btnNextMsg" type="button" class="mini-btn" title="跳到下一条发言边界 (Alt+↓)">↓ 下条</button>
+          <button id="btnCloseNav" type="button" class="mini-btn" title="收起侧栏">✕</button>
+        </div>
+      </div>
+      <div class="nav-toolbar">
+        <div class="nav-filter-group">
+          <button id="btnFilterMine" type="button" class="nav-chip-btn active">仅我发言 (0)</button>
+          <button id="btnFilterAll" type="button" class="nav-chip-btn">全部输入 (0)</button>
+        </div>
+        <span id="navPageStat" style="font-size:10.5px;font-family:var(--font-mono);color:var(--muted)">P1/1</span>
+      </div>
+    </div>
+    <div id="navHint" class="nav-hint" style="display:none"></div>
+    <div id="navList" class="nav-list"></div>
+  </aside>
 
   <main class="main-pane">
     <div id="timeline" class="timeline">
@@ -609,22 +1167,57 @@
     let appState = null;
     let autoScroll = true;
     let stickyBottom = true;
-    let showRaw = window.innerWidth >= 1280;
+    let showNav = window.innerWidth >= 1060;
+    let showRaw = window.innerWidth >= 1600;
+    let navFilter = "mine"; // "mine" | "all"
+    let currentPage = 0;
+    let followLatestPage = true;
+    let cachedPages = [];
+    let cachedNavAll = [];
+    let cachedNavMine = [];
+    let activeNavAnchorId = null;
+    let itemIdToPageIdx = new Map();
+    let expandedLargeOutputs = new Set();
     let renderScheduled = false;
     let deferredFullRender = false;
+    let deferredFlushTimer = null;
     let isPointerDown = false;
+    let isDraggingSelection = false;
+    let mousePointer = null;
+    let drag = null;
     let copyRegistry = new Map();
+    let configSaving = false;
     const openDetailsState = new Map(); // itemId -> boolean
+    const DEFAULT_EFFORTS = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"];
+
+    // 1.0x baseline measured on codex2 when "目前这个长度还不会卡，设计单页加载最长是当前长度1.3倍" was set:
+    //   chars = 2,838,119 | items = 1,747 | parent turn groups = 50
+    // Single-page hard budget = floor(1.3x * baseline):
+    const BASELINE_1X = { chars: 2838119, items: 1747, groups: 50 };
+    const PAGE_LIMIT_MULTIPLIER = 1.3;
+    const PAGE_CAP_13X = {
+      chars: Math.floor(BASELINE_1X.chars * PAGE_LIMIT_MULTIPLIER),   // 3,689,554
+      items: Math.floor(BASELINE_1X.items * PAGE_LIMIT_MULTIPLIER),   // 2,271
+      groups: Math.floor(BASELINE_1X.groups * PAGE_LIMIT_MULTIPLIER), // 65
+    };
+    const MAX_INLINE_OUTPUT_CHARS = 80000;
 
     const el = (id) => document.getElementById(id);
 
     function syncRawLayout() {
       const pane = el("rawPane");
+      const nav = el("navPane");
       const headerH = el("topHeader")?.getBoundingClientRect().height || 52;
       pane.style.top = headerH + "px";
       pane.classList.toggle("hidden", !showRaw);
       el("btnRaw").classList.toggle("active", showRaw);
       document.body.classList.toggle("raw-open", showRaw);
+      if (nav) {
+        nav.style.top = headerH + "px";
+        nav.classList.toggle("hidden", !showNav);
+        if (el("btnNav")) el("btnNav").classList.toggle("active", showNav);
+        document.body.classList.toggle("nav-open", showNav);
+      }
     }
 
     function isNearBottom() {
@@ -658,33 +1251,171 @@
       window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
     }
 
-    // Track pointer drag & selection so DOM re-renders NEVER interrupt copying or hijack scroll
-    document.addEventListener("pointerdown", (e) => {
-      if (e.target && e.target.closest("#timeline")) {
-        isPointerDown = true;
+    function flushDeferredRenderSoon(delayMs = 140) {
+      if (deferredFlushTimer) clearTimeout(deferredFlushTimer);
+      deferredFlushTimer = setTimeout(() => {
+        deferredFlushTimer = null;
+        if (!isPointerDown && !isDraggingSelection && deferredFullRender && !hasActiveSelection()) {
+          deferredFullRender = false;
+          renderTimeline();
+        }
+      }, delayMs);
+    }
+
+    function getCaretFromViewportPoint(x, y) {
+      if (document.caretRangeFromPoint) {
+        return document.caretRangeFromPoint(x, y);
       }
+      if (document.caretPositionFromPoint) {
+        const pos = document.caretPositionFromPoint(x, y);
+        if (pos && pos.offsetNode) {
+          const r = document.createRange();
+          r.setStart(pos.offsetNode, pos.offset);
+          r.collapse(true);
+          return r;
+        }
+      }
+      return null;
+    }
+
+    // Only a single mouse press in selectable text uses this path. Keep the
+    // browser's own word/paragraph selection, link, form and touch gestures.
+    const textBlocks = ".markdown, .prompt-text, pre.code-out";
+    const edgeWidth = 20;
+    function selectionEdge(y) {
+      if (y >= window.innerHeight - edgeWidth) return 1;
+      if (y <= edgeWidth) return -1;
+      return 0;
+    }
+
+    function extendTimelineSelection() {
+      const sel = window.getSelection();
+      const timeline = el("timeline");
+      if (!sel?.anchorNode || !timeline.contains(sel.anchorNode)) return;
+      const bounds = timeline.getBoundingClientRect();
+      const top = el("topHeader").getBoundingClientRect().bottom + 2;
+      const bottom = el("composerBar").getBoundingClientRect().top - 2;
+      if (top >= bottom) return;
+      const x = Math.max(bounds.left + 1, Math.min(bounds.right - 1, drag.x));
+      const y = Math.max(top, Math.min(bottom, drag.y));
+      const range = getCaretFromViewportPoint(x, y);
+      if (!range || !timeline.contains(range.startContainer)) return;
+      sel.extend(range.startContainer, range.startOffset);
+    }
+
+    function stopSelectionAutoScroll() {
+      if (!drag) return;
+      cancelAnimationFrame(drag.frame);
+      drag.frame = 0;
+      drag.edge = 0;
+    }
+
+    function stepSelectionAutoScroll(ts) {
+      if (!drag || !drag.edge) return;
+      if (selectionEdge(drag.y) !== drag.edge) return stopSelectionAutoScroll();
+      if (ts > drag.next) {
+        const dt = Math.min(ts - drag.next, 50);
+        drag.next = ts;
+        const distance = drag.edge > 0 ? window.innerHeight - drag.y : drag.y;
+        const depth = 1 - Math.max(0, distance) / edgeWidth;
+        const speed = 80 + 280 * depth * depth;
+        const before = window.scrollY;
+        window.scrollBy({top: drag.edge * speed * dt / 1000, behavior: "instant"});
+        if (before !== window.scrollY) extendTimelineSelection();
+      }
+      drag.frame = requestAnimationFrame(stepSelectionAutoScroll);
+    }
+
+    document.addEventListener("pointerdown", (e) => {
+      if (!e.isPrimary || e.button !== 0) return;
+      if (isPointerDown) endPointer();
+      if (!e.target.closest("#timeline")) return;
+      isPointerDown = true;
+      mousePointer = e.pointerType === "mouse" ? e.pointerId : null;
     });
-    const endPointer = () => {
+
+    el("timeline").addEventListener("mousedown", (e) => {
+      if (mousePointer == null || e.button !== 0 || e.detail !== 1 || e.defaultPrevented ||
+          e.shiftKey || e.ctrlKey || e.metaKey || e.altKey ||
+          e.target.closest("button, summary, a, select, input, textarea, [contenteditable]")) return;
+      const block = e.target.closest(textBlocks);
+      if (!block) return;
+      const range = getCaretFromViewportPoint(e.clientX, e.clientY);
+      const sel = window.getSelection();
+      if (!sel || !range || !block.contains(range.startContainer)) return;
+
+      // Cancelling mousemove is too late: Blink already owns drag autoscroll.
+      // Keep a real DOM selection so keyboard and context-menu Copy still work.
+      e.preventDefault();
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      sel.collapse(range.startContainer, range.startOffset);
+      drag = {x: e.clientX, y: e.clientY, edge: 0, frame: 0};
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      // Some desktop drag events report buttons=0 before the matching up.
+      if (!drag || e.pointerId !== mousePointer) return;
+      const edge = selectionEdge(e.clientY);
+      // A lone jump from the reading area to outside the window must not
+      // start an endless scroll. Require an approach to the edge first.
+      if (edge && Math.abs(e.clientY - drag.y) > window.innerHeight / 4) {
+        stopSelectionAutoScroll();
+        return;
+      }
+      if (!isDraggingSelection) {
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
+        isDraggingSelection = true;
+        document.body.classList.add("dragging-selection");
+      }
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      extendTimelineSelection();
+      if (edge === drag.edge) return;
+      stopSelectionAutoScroll();
+      if (edge) {
+        drag.edge = edge;
+        drag.next = performance.now() + 120;
+        drag.frame = requestAnimationFrame(stepSelectionAutoScroll);
+      }
+    }, { passive: true });
+
+    function endPointer(e) {
+      if (e?.pointerId != null && !e.isPrimary) return;
+      if (e?.type === "mouseup" && e.button !== 0) return;
+      stopSelectionAutoScroll();
+      mousePointer = null;
+      drag = null;
+      if (isDraggingSelection) {
+        isDraggingSelection = false;
+        document.body.classList.remove("dragging-selection");
+      }
       if (!isPointerDown) return;
       isPointerDown = false;
-      if (deferredFullRender && !hasActiveSelection()) {
-        deferredFullRender = false;
-        renderTimeline();
-      }
-    };
-    window.addEventListener("pointerup", endPointer);
+      if (deferredFullRender && !hasActiveSelection()) flushDeferredRenderSoon(140);
+    }
+    window.addEventListener("pointerup", endPointer, true);
+    window.addEventListener("mouseup", endPointer, true);
     window.addEventListener("pointercancel", endPointer);
+    window.addEventListener("blur", endPointer);
+
     document.addEventListener("selectionchange", () => {
-      if (!isPointerDown && deferredFullRender && !hasActiveSelection()) {
-        deferredFullRender = false;
-        renderTimeline();
+      if (!isPointerDown && !isDraggingSelection && deferredFullRender && !hasActiveSelection()) {
+        flushDeferredRenderSoon(140);
       }
     });
 
+    let navScrollRaf = false;
     window.addEventListener("scroll", () => {
       if (autoScroll) {
         stickyBottom = isNearBottom();
         updateAutoScrollBtn();
+      }
+      if (!navScrollRaf) {
+        navScrollRaf = true;
+        requestAnimationFrame(() => {
+          navScrollRaf = false;
+          syncActiveNavOnScroll();
+        });
       }
     }, { passive: true });
     window.addEventListener("resize", syncRawLayout);
@@ -950,13 +1681,174 @@
       return restorePlaceholders(html);
     }
 
+    function getModelMeta(modelId) {
+      const list = Array.isArray(appState?.availableModels) ? appState.availableModels : [];
+      return list.find((m) => (m.id || m.model) === modelId) || null;
+    }
+
+    function getFastTierInfo(modelId) {
+      const meta = getModelMeta(modelId);
+      if (!meta || !Array.isArray(meta.serviceTiers)) return { known: false, supported: true, info: null };
+      const info = meta.serviceTiers.find(
+        (t) => t.id === "priority" || String(t.name || "").toLowerCase() === "fast"
+      ) || null;
+      return { known: true, supported: Boolean(info), info };
+    }
+
+    function isFastTier(tier) {
+      return tier === "priority" || tier === "fast";
+    }
+
+    function getSupportedEffortsForModel(modelId) {
+      const meta = getModelMeta(modelId);
+      const raw = Array.isArray(meta?.supportedReasoningEfforts)
+        ? meta.supportedReasoningEfforts.map((x) => (typeof x === "string" ? x : x?.reasoningEffort)).filter(Boolean)
+        : [];
+      return raw.length > 0 ? raw : DEFAULT_EFFORTS;
+    }
+
+    function syncConfigControls() {
+      const modelSel = el("modelSelect");
+      const effortSel = el("effortSelect");
+      const fastBtn = el("btnFastTier");
+      if (!appState || !modelSel || !effortSel || !fastBtn) return;
+
+      const curModel = appState.model || "";
+      const curEffort = appState.effort || "";
+      const curTier = appState.serviceTier || null;
+      const isFast = isFastTier(curTier);
+      const models = Array.isArray(appState.availableModels) ? appState.availableModels : [];
+
+      const visible = models.filter((m) => !m.hidden);
+      const hidden = models.filter((m) => m.hidden);
+      const knownIds = new Set(models.map((m) => m.id || m.model).filter(Boolean));
+
+      const sig = JSON.stringify([models.map((m) => [m.id || m.model, m.displayName, Boolean(m.hidden)]), curModel]);
+      if (modelSel.dataset.sig !== sig) {
+        modelSel.dataset.sig = sig;
+        modelSel.innerHTML = "";
+        if (curModel && !knownIds.has(curModel)) {
+          const opt = document.createElement("option");
+          opt.value = curModel;
+          opt.textContent = curModel + " (当前)";
+          modelSel.appendChild(opt);
+        }
+        for (const m of visible) {
+          const id = m.id || m.model;
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = m.displayName && m.displayName.toLowerCase() !== id.toLowerCase()
+            ? `${m.displayName} (${id})`
+            : id;
+          modelSel.appendChild(opt);
+        }
+        if (hidden.length > 0) {
+          const grp = document.createElement("optgroup");
+          grp.label = "其他 / 隐藏模型";
+          for (const m of hidden) {
+            const id = m.id || m.model;
+            const opt = document.createElement("option");
+            opt.value = id;
+            opt.textContent = m.displayName && m.displayName.toLowerCase() !== id.toLowerCase()
+              ? `${m.displayName} (${id})`
+              : id;
+            grp.appendChild(opt);
+          }
+          modelSel.appendChild(grp);
+        }
+        const customOpt = document.createElement("option");
+        customOpt.value = "__custom__";
+        customOpt.textContent = "自定义模型...";
+        modelSel.appendChild(customOpt);
+      }
+      if (curModel) modelSel.value = curModel;
+
+      const efforts = getSupportedEffortsForModel(curModel);
+      const effortList = curEffort && !efforts.includes(curEffort) ? [curEffort, ...efforts] : efforts;
+      const effSig = JSON.stringify(effortList);
+      if (effortSel.dataset.sig !== effSig) {
+        effortSel.dataset.sig = effSig;
+        effortSel.innerHTML = "";
+        for (const ef of effortList) {
+          const opt = document.createElement("option");
+          opt.value = ef;
+          opt.textContent = "effort: " + ef;
+          effortSel.appendChild(opt);
+        }
+      }
+      if (curEffort) effortSel.value = curEffort;
+
+      const fastCap = getFastTierInfo(curModel);
+      const fastInfo = fastCap.info;
+      const fastUnsupported = fastCap.known && !fastCap.supported;
+      if (fastUnsupported) {
+        fastBtn.textContent = "⚡ Fast: 不支持";
+        fastBtn.classList.remove("fast-on");
+        fastBtn.title = `当前模型 (${curModel}) 不支持 Fast 加速档`;
+      } else if (isFast) {
+        fastBtn.textContent = "⚡ Fast: 开";
+        fastBtn.classList.add("fast-on");
+        fastBtn.title = fastInfo
+          ? `Fast (${fastInfo.id}): ${fastInfo.description}（点击切回标准档，对下一轮生效）`
+          : "Fast 加速档已开启（priority / 2x speed，点击切回标准档）";
+      } else if (curTier) {
+        fastBtn.textContent = `⚡ ${curTier}`;
+        fastBtn.classList.remove("fast-on");
+        fastBtn.title = `当前速度档: ${curTier}（点击切换为 Fast / priority）`;
+      } else {
+        fastBtn.textContent = "⚡ Fast: 关";
+        fastBtn.classList.remove("fast-on");
+        fastBtn.title = fastInfo
+          ? `Fast (${fastInfo.id}): ${fastInfo.description}（点击开启，对下一轮生效）`
+          : "切换 Fast 加速档（priority / 2x speed）";
+      }
+
+      modelSel.disabled = configSaving;
+      effortSel.disabled = configSaving;
+      fastBtn.disabled = configSaving || fastUnsupported;
+    }
+
+    async function applyConfigUpdate(patch) {
+      if (configSaving) return;
+      configSaving = true;
+      syncConfigControls();
+      try {
+        const res = await fetch("/api/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error || JSON.stringify(data));
+        if (appState) {
+          appState.model = data.model;
+          appState.effort = data.effort;
+          appState.serviceTier = data.serviceTier ?? null;
+          updateHeader();
+        }
+      } catch (err) {
+        alert("切换模型配置失败: " + (err?.message || err));
+        syncConfigControls();
+      } finally {
+        configSaving = false;
+        syncConfigControls();
+      }
+    }
+
     function updateHeader() {
       if (!appState) return;
+      const curTier = appState.serviceTier || null;
+      const isFast = isFastTier(curTier);
       el("instanceName").textContent = appState.instanceName || "codex1";
       el("modelPill").textContent = appState.model || "-";
       el("effortPill").textContent = "effort: " + (appState.effort || "-");
+      const tierPill = el("tierPill");
+      if (tierPill) {
+        tierPill.style.display = curTier ? "" : "none";
+        tierPill.textContent = isFast ? "⚡ Fast" : ("tier: " + (curTier || ""));
+      }
       el("providerPill").textContent = "provider: " + (appState.modelProvider || "-");
-      document.title = `${appState.instanceName || "codex1"} · Live Monitor (${appState.model || "-"} ${appState.effort || "-"})`;
+      document.title = `${appState.instanceName || "codex1"} · Live Monitor (${appState.model || "-"} ${appState.effort || "-"}${curTier ? " " + (isFast ? "fast" : curTier) : ""})`;
       el("statusPill").textContent = appState.status || "-";
       el("statusDot").className = "dot " + (appState.status || "");
       el("threadPill").textContent = "thread: " + (appState.threadId ? appState.threadId.slice(0, 14) + "..." : "-");
@@ -980,6 +1872,7 @@
         sendBtn.classList.remove("steer-mode");
         inputBox.placeholder = "也可在此直接向 codex1 发消息（Cmd/Ctrl+Enter 发送）...";
       }
+      syncConfigControls();
       syncRawLayout();
     }
 
@@ -988,19 +1881,762 @@
       return key;
     }
 
-    function renderItem(item, itemIdx, allItems, turn) {
+    function parseIsoMs(iso) {
+      if (!iso) return 0;
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? ms : 0;
+    }
+
+    function fmtDuration(ms) {
+      if (!ms || ms < 0) return "";
+      if (ms < 1000) return `${ms}ms`;
+      const sec = Math.round(ms / 100) / 10;
+      if (sec < 60) return `${sec}s`;
+      const m = Math.floor(sec / 60);
+      const s = Math.round(sec % 60);
+      return `${m}m${s}s`;
+    }
+
+    function shortAgentName(agentPath) {
+      if (!agentPath || agentPath === "/root") return "root";
+      const parts = String(agentPath).split("/").filter(Boolean);
+      const last = parts[parts.length - 1] || agentPath;
+      return last === "root" && parts.length > 1 ? parts.slice(1).join("/") : last;
+    }
+
+    function isSubAgentTurn(turn) {
+      return Boolean(turn && turn.sender === "codex" && (turn.prompt === null || turn.prompt === undefined));
+    }
+
+    // Guard against historical turns where a sub-agent activeTurnId race overwrote turn.prompt with a later steer:
+    function resolveTurnInitialPrompt(turn) {
+      const items = turn?.items || [];
+      const firstUserIdx = items.findIndex((x) => x.type === "userMessage");
+      if (firstUserIdx >= 0 && items[firstUserIdx]?.text) {
+        const firstText = items[firstUserIdx].text;
+        const curPrompt = turn?.prompt;
+        if (curPrompt && curPrompt.trim() !== firstText.trim()) {
+          const matchesLaterSteer = items.some(
+            (x, idx) => idx > firstUserIdx && x.type === "userMessage" && (x.text || "").trim() === curPrompt.trim()
+          );
+          if (matchesLaterSteer) {
+            return { text: firstText, wasOverwrittenBySteer: true };
+          }
+        }
+      }
+      return { text: turn?.prompt ?? null, wasOverwrittenBySteer: false };
+    }
+
+    function isDirectUserSender(sender) {
+      if (!sender) return false;
+      const s = String(sender);
+      if (/^codex$/i.test(s)) return false;
+      if (/监管Agent|^Agent\s*->/i.test(s)) return false;
+      return /user|web\s*ui|手机|用户|原话/i.test(s);
+    }
+
+    function summarizePromptPreview(text) {
+      const clean = String(text || "").replace(/\s+/g, " ").trim();
+      if (!clean) return "(空消息)";
+      return clean.length > 96 ? clean.slice(0, 96) + "…" : clean;
+    }
+
+    function measureItemChars(item) {
+      if (!item) return 0;
+      let chars = 0;
+      chars += (item.text || "").length;
+      chars += (item.reasoningContent || "").length;
+      if (Array.isArray(item.reasoningSummary)) {
+        for (const s of item.reasoningSummary) chars += (s || "").length;
+      }
+      chars += (item.command || "").length;
+      const outLen = (item.commandOutput || "").length;
+      chars += expandedLargeOutputs.has(item.id) ? outLen : Math.min(outLen, MAX_INLINE_OUTPUT_CHARS);
+      chars += (item.fileChangeOutput || "").length;
+      if (item.changes) {
+        try { chars += JSON.stringify(item.changes).length; } catch {}
+      }
+      return chars;
+    }
+
+    // Build correlated Turn Groups (Parent Turn + attached Sub-Agent Child Turns)
+    function buildTurnGroups(turns) {
+      const threadMeta = new Map();
+      for (const t of turns) {
+        for (const it of t.items || []) {
+          if (it.type === "subAgentActivity" && it.raw) {
+            const tid = it.raw.agentThreadId;
+            if (!tid) continue;
+            const cur = threadMeta.get(tid) || { agentPath: null, model: null, effort: null };
+            if (it.raw.agentPath && it.raw.agentPath !== "/root") cur.agentPath = it.raw.agentPath;
+            if (it.raw.model) cur.model = it.raw.model;
+            if (it.raw.reasoningEffort) cur.effort = it.raw.reasoningEffort;
+            threadMeta.set(tid, cur);
+          }
+        }
+      }
+
+      const rawGroups = [];
+      for (let i = 0; i < turns.length; i++) {
+        const t = turns[i];
+        if (!isSubAgentTurn(t) || rawGroups.length === 0) {
+          rawGroups.push({
+            groupIdx: rawGroups.length,
+            parentTurn: t,
+            parentTurnIdx: i,
+            childTurns: [],
+          });
+        } else {
+          rawGroups[rawGroups.length - 1].childTurns.push({ turn: t, turnIdx: i });
+        }
+      }
+
+      for (const g of rawGroups) {
+        const pItems = g.parentTurn.items || [];
+        const completedMap = new Map(); // childTurnId -> { itemIdx, item, raw }
+        const launchCandidates = []; // { itemIdx, item, tsMs, agentThreadId, agentPath, kind, raw }
+
+        for (let ii = 0; ii < pItems.length; ii++) {
+          const it = pItems[ii];
+          if (it.type !== "subAgentActivity") continue;
+          const r = it.raw || {};
+          const rawId = String(r.id || it.id || "");
+          const tsMs = r.startedAtMs || parseIsoMs(it.startedAt);
+          if (rawId.startsWith("subagent-completed-")) {
+            completedMap.set(rawId.slice("subagent-completed-".length), { itemIdx: ii, item: it, raw: r });
+          } else if (r.kind === "started" || r.kind === "interacted") {
+            launchCandidates.push({
+              itemIdx: ii,
+              item: it,
+              tsMs,
+              agentThreadId: r.agentThreadId || null,
+              agentPath: r.agentPath || null,
+              kind: r.kind,
+              raw: r,
+            });
+          }
+        }
+
+        const usedLaunchIndices = new Set();
+        const launchItemToRecord = new Map(); // parent itemIdx -> subAgentRecord
+        const completedItemAction = new Map(); // parent itemIdx -> { mode: "absorb" | "milestone", record }
+        const orphanRecords = [];
+        const subAgentRecords = [];
+
+        for (let ci = 0; ci < g.childTurns.length; ci++) {
+          const ch = g.childTurns[ci];
+          const ct = ch.turn;
+          const cid = ct.id || `child-${ch.turnIdx}`;
+          const cts = parseIsoMs(ct.startedAt || ct.sentAt);
+          const compInfo = ct.id ? completedMap.get(ct.id) : null;
+
+          let agentThreadId = compInfo?.raw?.agentThreadId || null;
+          let agentPath = compInfo?.raw?.agentPath || null;
+          let chosenLaunch = null;
+
+          if (agentThreadId) {
+            let best = null;
+            for (const cand of launchCandidates) {
+              if (usedLaunchIndices.has(cand.itemIdx)) continue;
+              if (cand.agentThreadId === agentThreadId && cand.tsMs <= cts + 2500) {
+                const diff = Math.abs(cts - cand.tsMs);
+                if (!best || diff < best.diff) best = { diff, cand };
+              }
+            }
+            if (best) {
+              chosenLaunch = best.cand;
+              usedLaunchIndices.add(chosenLaunch.itemIdx);
+            }
+          }
+
+          if (!chosenLaunch) {
+            let best = null;
+            for (const cand of launchCandidates) {
+              if (usedLaunchIndices.has(cand.itemIdx)) continue;
+              const delta = cts - cand.tsMs;
+              if (delta >= -2500 && delta <= 20000) {
+                const diff = Math.abs(delta);
+                if (!best || diff < best.diff) best = { diff, cand };
+              }
+            }
+            if (best) {
+              chosenLaunch = best.cand;
+              usedLaunchIndices.add(chosenLaunch.itemIdx);
+              agentThreadId = agentThreadId || chosenLaunch.agentThreadId;
+              agentPath = agentPath || chosenLaunch.agentPath;
+            }
+          }
+
+          const meta = (agentThreadId && threadMeta.get(agentThreadId)) || {};
+          const resolvedPath = (agentPath && agentPath !== "/root" ? agentPath : null)
+            || chosenLaunch?.raw?.agentPath
+            || meta.agentPath
+            || "/root/sub-agent";
+          const model = chosenLaunch?.raw?.model || meta.model || null;
+          const effort = chosenLaunch?.raw?.reasoningEffort || meta.effort || null;
+          const cardDomId = `subcard-${cid}`;
+
+          const rec = {
+            recordIdx: ci,
+            childTurn: ct,
+            childTurnIdx: ch.turnIdx,
+            agentThreadId,
+            agentPath: resolvedPath,
+            shortName: shortAgentName(resolvedPath),
+            model,
+            effort,
+            cardDomId,
+            launchItemIdx: chosenLaunch ? chosenLaunch.itemIdx : null,
+            completedItemIdx: compInfo ? compInfo.itemIdx : null,
+          };
+          subAgentRecords.push(rec);
+
+          if (chosenLaunch) {
+            launchItemToRecord.set(chosenLaunch.itemIdx, rec);
+          } else {
+            orphanRecords.push(rec);
+          }
+
+          if (compInfo) {
+            const gap = chosenLaunch ? compInfo.itemIdx - chosenLaunch.itemIdx : 0;
+            completedItemAction.set(compInfo.itemIdx, {
+              mode: gap > 4 ? "milestone" : "absorb",
+              record: rec,
+            });
+          }
+        }
+
+        g.subAgentRecords = subAgentRecords;
+        g.launchItemToRecord = launchItemToRecord;
+        g.completedItemAction = completedItemAction;
+        g.orphanRecords = orphanRecords;
+        g.threadMeta = threadMeta;
+      }
+
+      return rawGroups;
+    }
+
+    function fitsBudget(w, cap = PAGE_CAP_13X) {
+      return w.chars <= cap.chars && w.items <= cap.items && w.groups <= cap.groups;
+    }
+
+    // Build renderable slices (normally 1 slice === 1 full parent turn group;
+    // only splits a single monster turn group if that turn group alone exceeds 1.3x cap)
+    function buildPageSlices(groups) {
+      const slices = [];
+      for (const g of groups) {
+        const pTurn = g.parentTurn;
+        const pItems = pTurn.items || [];
+        const promptChars = (pTurn.prompt || "").length;
+        let childChars = 0;
+        let childItemCount = 0;
+        for (const ch of g.childTurns) {
+          const cItems = ch.turn.items || [];
+          childItemCount += cItems.length;
+          for (const cit of cItems) childChars += measureItemChars(cit);
+        }
+
+        let parentItemsChars = 0;
+        for (const it of pItems) parentItemsChars += measureItemChars(it);
+
+        const totalWeight = {
+          chars: promptChars + parentItemsChars + childChars,
+          items: 1 + pItems.length + childItemCount,
+          groups: 1,
+        };
+
+        if (fitsBudget(totalWeight) || pItems.length <= 1) {
+          slices.push({
+            sliceKey: `g${g.groupIdx}-full`,
+            group: g,
+            itemStart: 0,
+            itemEnd: pItems.length,
+            partIdx: 0,
+            partTotal: 1,
+            includePrompt: true,
+            includeOrphanSubs: true,
+            includeTailState: true,
+            weight: {
+              chars: Math.min(totalWeight.chars, PAGE_CAP_13X.chars),
+              items: Math.min(totalWeight.items, PAGE_CAP_13X.items),
+              groups: 1,
+            },
+          });
+        } else {
+          // Pathological monster turn (> 1.3x cap on its own): chunk parent items cleanly
+          const ranges = [];
+          let curStart = 0;
+          let curChars = promptChars;
+          let curItems = 1;
+
+          for (let ii = 0; ii < pItems.length; ii++) {
+            let addChars = measureItemChars(pItems[ii]);
+            let addItems = 1;
+            const rec = g.launchItemToRecord.get(ii);
+            if (rec) {
+              const cItems = rec.childTurn.items || [];
+              addItems += cItems.length;
+              for (const cit of cItems) addChars += measureItemChars(cit);
+            }
+            const boundedAddChars = Math.min(addChars, PAGE_CAP_13X.chars);
+            const boundedAddItems = Math.min(addItems, PAGE_CAP_13X.items);
+            if (ii > curStart && (curChars + boundedAddChars > PAGE_CAP_13X.chars || curItems + boundedAddItems > PAGE_CAP_13X.items)) {
+              ranges.push({ start: curStart, end: ii, chars: curChars, items: curItems });
+              curStart = ii;
+              curChars = boundedAddChars;
+              curItems = boundedAddItems;
+            } else {
+              curChars += boundedAddChars;
+              curItems += boundedAddItems;
+            }
+          }
+          ranges.push({ start: curStart, end: pItems.length, chars: curChars, items: curItems });
+
+          ranges.forEach((rg, rIdx) => {
+            slices.push({
+              sliceKey: `g${g.groupIdx}-p${rIdx}`,
+              group: g,
+              itemStart: rg.start,
+              itemEnd: rg.end,
+              partIdx: rIdx,
+              partTotal: ranges.length,
+              includePrompt: rIdx === 0,
+              includeOrphanSubs: rIdx === ranges.length - 1,
+              includeTailState: rIdx === ranges.length - 1,
+              weight: {
+                chars: Math.min(rg.chars, PAGE_CAP_13X.chars),
+                items: Math.min(rg.items, PAGE_CAP_13X.items),
+                groups: 1,
+              },
+            });
+          });
+        }
+      }
+      return slices;
+    }
+
+    function paginateSlices(slices) {
+      if (slices.length === 0) return [];
+      const pages = [];
+      let curSlices = [];
+      let curWeight = { chars: 0, items: 0, groups: 0 };
+
+      for (const sl of slices) {
+        const nextWeight = {
+          chars: curWeight.chars + sl.weight.chars,
+          items: curWeight.items + sl.weight.items,
+          groups: curWeight.groups + sl.weight.groups,
+        };
+        if (curSlices.length > 0 && !fitsBudget(nextWeight)) {
+          pages.push({ pageIdx: pages.length, slices: curSlices, weight: curWeight });
+          curSlices = [sl];
+          curWeight = { ...sl.weight };
+        } else {
+          curSlices.push(sl);
+          curWeight = nextWeight;
+        }
+      }
+      if (curSlices.length > 0) {
+        pages.push({ pageIdx: pages.length, slices: curSlices, weight: curWeight });
+      }
+      return pages;
+    }
+
+    function computeLoadRatio(weight) {
+      // Expressed as multiple of 1.0x baseline (cap is 1.30x)
+      return Math.max(
+        weight.chars / BASELINE_1X.chars,
+        weight.items / BASELINE_1X.items,
+        weight.groups / BASELINE_1X.groups
+      );
+    }
+
+    function collectNavAndItemMap(pages) {
+      const allEntries = [];
+      const mineEntries = [];
+      const itemMap = new Map();
+
+      for (const page of pages) {
+        for (const sl of page.slices) {
+          const g = sl.group;
+          const turn = g.parentTurn;
+          const allItems = turn.items || [];
+          const firstUserIdx = allItems.findIndex((x) => x.type === "userMessage");
+
+          const initialPromptInfo = resolveTurnInitialPrompt(turn);
+          const effectivePrompt = initialPromptInfo.text;
+
+          if (sl.includePrompt && effectivePrompt !== null && effectivePrompt !== undefined) {
+            const anchorId = `msg-anchor-g${g.groupIdx}-prompt`;
+            const isMine = !initialPromptInfo.wasOverwrittenBySteer && isDirectUserSender(turn.sender);
+            const entry = {
+              seqAll: allEntries.length + 1,
+              seqMine: isMine ? mineEntries.length + 1 : null,
+              anchorId,
+              pageIdx: page.pageIdx,
+              turnNo: g.groupIdx + 1,
+              kind: isMine ? "mine" : "agent",
+              sender: initialPromptInfo.wasOverwrittenBySteer ? "初始指令" : (turn.sender || "Agent"),
+              time: turn.sentAt || turn.startedAt,
+              preview: summarizePromptPreview(effectivePrompt),
+            };
+            allEntries.push(entry);
+            if (isMine) mineEntries.push(entry);
+          }
+
+          for (let ii = sl.itemStart; ii < sl.itemEnd; ii++) {
+            const it = allItems[ii];
+            if (!it) continue;
+            if (it.id) itemMap.set(it.id, page.pageIdx);
+
+            // Include child sub-agent items on this slice's page map
+            const launched = g.launchItemToRecord.get(ii);
+            if (launched) {
+              for (const cit of launched.childTurn.items || []) {
+                if (cit?.id) itemMap.set(cit.id, page.pageIdx);
+              }
+            }
+
+            if (it.type === "userMessage") {
+              if (ii === firstUserIdx && turn.prompt !== null && turn.prompt !== undefined) continue;
+              const anchorId = `msg-anchor-g${g.groupIdx}-steer-${it.id || ii}`;
+              const entry = {
+                seqAll: allEntries.length + 1,
+                seqMine: mineEntries.length + 1,
+                anchorId,
+                pageIdx: page.pageIdx,
+                turnNo: g.groupIdx + 1,
+                kind: "steer",
+                sender: "插话 / Steer",
+                time: it.startedAt || turn.sentAt,
+                preview: summarizePromptPreview(it.text),
+              };
+              allEntries.push(entry);
+              mineEntries.push(entry);
+            }
+          }
+
+          if (sl.includeOrphanSubs) {
+            for (const rec of g.orphanRecords) {
+              for (const cit of rec.childTurn.items || []) {
+                if (cit?.id) itemMap.set(cit.id, page.pageIdx);
+              }
+            }
+          }
+
+          if (sl.includeTailState && turn.pendingSteer) {
+            const anchorId = `msg-anchor-g${g.groupIdx}-pending-steer`;
+            const entry = {
+              seqAll: allEntries.length + 1,
+              seqMine: mineEntries.length + 1,
+              anchorId,
+              pageIdx: page.pageIdx,
+              turnNo: g.groupIdx + 1,
+              kind: "steer",
+              sender: "正在插话...",
+              time: turn.pendingSteer.sentAt,
+              preview: summarizePromptPreview(turn.pendingSteer.text),
+            };
+            allEntries.push(entry);
+            mineEntries.push(entry);
+          }
+        }
+      }
+      return { allEntries, mineEntries, itemMap };
+    }
+
+    function getActiveNavEntries() {
+      if (navFilter === "mine") {
+        return cachedNavMine.length > 0 ? cachedNavMine : cachedNavAll;
+      }
+      return cachedNavAll;
+    }
+
+    function renderNavSidebar() {
+      const btnNav = el("btnNav");
+      const btnMine = el("btnFilterMine");
+      const btnAll = el("btnFilterAll");
+      const navHint = el("navHint");
+      const navList = el("navList");
+      const navPageStat = el("navPageStat");
+      if (!navList) return;
+
+      const mineCount = cachedNavMine.length;
+      const allCount = cachedNavAll.length;
+      if (btnNav) btnNav.textContent = `我的发言 (${mineCount})`;
+      if (btnMine) {
+        btnMine.textContent = `仅我发言 (${mineCount})`;
+        btnMine.classList.toggle("active", navFilter === "mine");
+      }
+      if (btnAll) {
+        btnAll.textContent = `全部输入 (${allCount})`;
+        btnAll.classList.toggle("active", navFilter === "all");
+      }
+      if (navPageStat) {
+        navPageStat.textContent = `P${Math.min(currentPage + 1, Math.max(1, cachedPages.length))}/${Math.max(1, cachedPages.length)}`;
+      }
+
+      if (navHint) {
+        if (navFilter === "mine" && mineCount === 0 && allCount > 0) {
+          navHint.style.display = "";
+          navHint.textContent = "当前会话暂无网页/手机直接发言，已自动列出全部输入：";
+        } else {
+          navHint.style.display = "none";
+        }
+      }
+
+      const entries = getActiveNavEntries();
+      if (entries.length === 0) {
+        navList.innerHTML = `<div class="nav-empty">暂无发言记录</div>`;
+        return;
+      }
+
+      const multiPage = cachedPages.length > 1;
+      navList.innerHTML = entries
+        .map((en, idx) => {
+          const isAct = en.anchorId === activeNavAnchorId;
+          const tagLabel = en.kind === "steer" ? "⚡ 插话" : en.kind === "mine" ? `#${en.seqMine} 我发言` : `#${en.seqAll} 代理转达`;
+          return `
+            <button type="button" class="nav-item ${en.kind === "steer" ? "is-steer" : ""} ${isAct ? "active" : ""}" data-nav-idx="${idx}" data-anchor-id="${esc(en.anchorId)}">
+              <div class="nav-item-meta">
+                <span><span class="nav-tag ${esc(en.kind)}">${esc(tagLabel)}</span> · T${en.turnNo}</span>
+                <span>${multiPage || en.pageIdx !== currentPage ? `<span class="nav-page-pill">P${en.pageIdx + 1}</span> ` : ""}${esc(fmtTime(en.time))}</span>
+              </div>
+              <div class="nav-item-preview">${esc(en.preview)}</div>
+            </button>
+          `;
+        })
+        .join("");
+    }
+
+    function syncActiveNavOnScroll() {
+      const boundaries = document.querySelectorAll("#timeline .js-msg-boundary[id]");
+      if (!boundaries.length) return;
+      const headerH = el("topHeader")?.getBoundingClientRect().height || 52;
+      const threshold = headerH + 38;
+      let chosen = boundaries[0].id;
+      for (const b of boundaries) {
+        const top = b.getBoundingClientRect().top;
+        if (top <= threshold) {
+          chosen = b.id;
+        } else {
+          break;
+        }
+      }
+      if (chosen && chosen !== activeNavAnchorId) {
+        activeNavAnchorId = chosen;
+        const navList = el("navList");
+        if (!navList) return;
+        let activeBtn = null;
+        navList.querySelectorAll(".nav-item").forEach((btn) => {
+          const match = btn.dataset.anchorId === chosen;
+          btn.classList.toggle("active", match);
+          if (match) activeBtn = btn;
+        });
+        // Scroll ONLY #navList container via scrollTop (NEVER call scrollIntoView which disrupts window drag-autoscroll!)
+        if (activeBtn && showNav && !isPointerDown && !isDraggingSelection) {
+          const top = activeBtn.offsetTop - navList.offsetTop;
+          const bottom = top + activeBtn.offsetHeight;
+          if (top < navList.scrollTop + 8) {
+            navList.scrollTop = Math.max(0, top - 8);
+          } else if (bottom > navList.scrollTop + navList.clientHeight - 8) {
+            navList.scrollTop = bottom - navList.clientHeight + 8;
+          }
+        }
+      }
+    }
+
+    function jumpToMessageEntry(entry) {
+      if (!entry) return;
+      stickyBottom = false;
+      followLatestPage = entry.pageIdx === cachedPages.length - 1;
+      updateAutoScrollBtn();
+
+      if (entry.pageIdx !== currentPage) {
+        currentPage = entry.pageIdx;
+        renderTimeline({ skipAutoScroll: true });
+      }
+
+      const target = document.getElementById(entry.anchorId);
+      if (target) {
+        const headerH = el("topHeader")?.getBoundingClientRect().height || 52;
+        const topY = Math.max(0, target.getBoundingClientRect().top + window.scrollY - headerH - 10);
+        window.scrollTo({ top: topY, behavior: "instant" });
+        target.classList.remove("jump-flash");
+        void target.offsetWidth;
+        target.classList.add("jump-flash");
+        activeNavAnchorId = entry.anchorId;
+        renderNavSidebar();
+      }
+
+      if (window.innerWidth < 1060 && showNav) {
+        showNav = false;
+        syncRawLayout();
+      }
+    }
+
+    function stepMessageBoundary(dir) {
+      const entries = getActiveNavEntries();
+      if (!entries.length) return;
+      let curIdx = entries.findIndex((e) => e.anchorId === activeNavAnchorId);
+      if (curIdx === -1) {
+        curIdx = dir > 0 ? -1 : entries.length;
+      }
+      const nextIdx = Math.max(0, Math.min(entries.length - 1, curIdx + dir));
+      jumpToMessageEntry(entries[nextIdx]);
+    }
+
+    function switchToPage(targetPageIdx, scrollMode = "top") {
+      if (!cachedPages.length) return;
+      const clamped = Math.max(0, Math.min(cachedPages.length - 1, targetPageIdx));
+      currentPage = clamped;
+      const isLast = clamped === cachedPages.length - 1;
+      followLatestPage = isLast;
+      if (scrollMode === "live") {
+        stickyBottom = true;
+        updateAutoScrollBtn();
+      } else {
+        stickyBottom = false;
+        updateAutoScrollBtn();
+      }
+      renderTimeline({ skipAutoScroll: scrollMode !== "live" });
+      if (scrollMode === "top") {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      } else if (scrollMode === "bottom" || scrollMode === "live") {
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+      }
+      syncActiveNavOnScroll();
+    }
+
+    function summarizeSubAgentTurn(ct) {
+      const items = ct.items || [];
+      let cmds = 0, thinks = 0, files = 0, searches = 0, images = 0;
+      const agentMsgs = [];
+      let liveLine = "";
+
+      for (const it of items) {
+        if (it.type === "commandExecution") {
+          cmds++;
+          if (it.status !== "completed") liveLine = `SHELL: ${it.command || "执行中..."}`;
+        } else if (it.type === "reasoning") {
+          thinks++;
+          const s = (it.reasoningSummary || []).filter(Boolean)[0] || it.reasoningContent || "";
+          if (it.status !== "completed" && s) liveLine = `思考: ${s.split("\n")[0]}`;
+        } else if (it.type === "fileChange") {
+          files++;
+        } else if (it.type === "webSearch") {
+          searches++;
+          if (it.status !== "completed") liveLine = `搜索: ${it.query || ""}`;
+        } else if (it.type === "imageView") {
+          images++;
+        } else if (it.type === "agentMessage" && (it.text || "").trim()) {
+          agentMsgs.push(it);
+        }
+      }
+
+      if (!liveLine && ct.status === "running") {
+        const last = items[items.length - 1];
+        if (last?.command) liveLine = `最近执行: ${last.command}`;
+        else liveLine = "子代理正在运行...";
+      }
+
+      const parts = [];
+      if (cmds) parts.push(`${cmds} 命令`);
+      if (thinks) parts.push(`${thinks} 思考`);
+      if (files) parts.push(`${files} 改文件`);
+      if (searches) parts.push(`${searches} 搜索`);
+      if (images) parts.push(`${images} 看图`);
+
+      const startMs = parseIsoMs(ct.startedAt || ct.sentAt);
+      const endMs = parseIsoMs(ct.completedAt);
+      const dur = startMs && endMs && endMs >= startMs ? fmtDuration(endMs - startMs) : "";
+      if (dur) parts.push(`耗时 ${dur}`);
+
+      const nonMsgItems = items.filter((it) => it.type !== "agentMessage");
+      return { statsText: parts.join(" · ") || "0 步", agentMsgs, nonMsgItems, liveLine };
+    }
+
+    function renderSubAgentCard(rec) {
+      const ct = rec.childTurn;
+      const st = ct.status || "running";
+      const { statsText, agentMsgs, nonMsgItems, liveLine } = summarizeSubAgentTurn(ct);
+      const stepsKey = `substeps:${ct.id || rec.childTurnIdx}`;
+      const isOpen = openDetailsState.has(stepsKey) ? openDetailsState.get(stepsKey) : false;
+
+      const conclusionHtml = agentMsgs
+        .map((m) => {
+          const rawText = m.text || "";
+          const copyKey = registerCopy("msg:" + m.id, rawText);
+          const showFootCopy = rawText.length > 480 || rawText.split("\n").length > 10;
+          return `
+            <div class="subagent-conclusion" data-item-id="${esc(m.id)}">
+              <div class="subagent-conclusion-head">
+                <span>子代理 ${esc(rec.shortName)} 结论回传</span>
+                <div class="label-actions">
+                  <button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(m.id)}" data-copy-key="${esc(copyKey)}">复制结论</button>
+                  <span class="card-meta">${fmtTime(m.completedAt || m.startedAt)}</span>
+                </div>
+              </div>
+              <div class="markdown" data-live-field="text">${renderMarkdown(rawText)}</div>
+              ${showFootCopy ? `<div class="assistant-foot"><button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(m.id)}" data-copy-key="${esc(copyKey)}">复制结论全文</button></div>` : ""}
+            </div>
+          `;
+        })
+        .join("");
+
+      const innerStepsHtml = nonMsgItems
+        .map((it, idx) => renderItem(it, idx, nonMsgItems, ct, null))
+        .filter(Boolean)
+        .join("");
+
+      return `
+        <div class="subagent-card st-${esc(st)}" id="${esc(rec.cardDomId)}" data-subturn-id="${esc(ct.id || "")}">
+          <div class="subagent-head">
+            <div class="subagent-head-left">
+              <span class="badge subagent">SUB-AGENT</span>
+              <span class="subagent-name">${esc(rec.shortName)}</span>
+              <span class="subagent-path">${esc(rec.agentPath)}</span>
+              ${rec.model ? `<span class="subagent-model-pill">${esc(rec.model)}${rec.effort ? " · " + esc(rec.effort) : ""}</span>` : ""}
+            </div>
+            <div class="subagent-head-right">
+              <span>${esc(statsText)}</span>
+              <span class="turn-status ${esc(st)}">${esc(st)}</span>
+            </div>
+          </div>
+          ${st === "running" && liveLine ? `<div class="subagent-live-ticker" data-subturn-ticker="${esc(ct.id || "")}">⚡ ${esc(liveLine)}</div>` : ""}
+          ${conclusionHtml}
+          ${
+            nonMsgItems.length > 0
+              ? `
+                <details class="subagent-steps" data-item-id="${esc(stepsKey)}" ${isOpen ? "open" : ""}>
+                  <summary>
+                    <span>▶ 查看子代理执行明细（${nonMsgItems.length} 步：${esc(statsText)}）</span>
+                    <span>${fmtTime(ct.startedAt || ct.sentAt)}${ct.completedAt ? " → " + fmtTime(ct.completedAt) : ""}</span>
+                  </summary>
+                  <div class="subagent-steps-body">${innerStepsHtml}</div>
+                </details>
+              `
+              : (!conclusionHtml ? `<div style="font-size:12px;color:var(--muted)">等待子代理执行...</div>` : "")
+          }
+          ${ct.error ? `<div class="final-err">Sub-Agent Error: ${esc(ct.error.message || JSON.stringify(ct.error))}</div>` : ""}
+        </div>
+      `;
+    }
+
+    function renderItem(item, itemIdx, allItems, turn, groupCtx) {
       if (item.type === "userMessage") {
         const firstUserIdx = allItems.findIndex((x) => x.type === "userMessage");
         if (itemIdx === firstUserIdx && turn?.prompt !== null && turn?.prompt !== undefined) {
           return ""; // Already shown in top prompt-box
         }
         const copyKey = registerCopy("steer:" + item.id, item.text || "");
+        const steerAnchorId = groupCtx ? `msg-anchor-g${groupCtx.groupIdx}-steer-${item.id || itemIdx}` : "";
         return `
-          <div class="prompt-box steer-box" data-item-id="${esc(item.id)}">
+          <div class="prompt-box steer-box js-msg-boundary" ${steerAnchorId ? `id="${esc(steerAnchorId)}"` : ""} data-item-id="${esc(item.id)}">
             <div class="prompt-label">
               <span>⚡ 插话打断 / Steer（插入当前轮次）</span>
               <div class="label-actions">
-                <button class="mini-btn" data-copy-key="${esc(copyKey)}">复制</button>
+                <button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(item.id)}" data-copy-key="${esc(copyKey)}">复制</button>
                 <span>${fmtTime(item.startedAt)}</span>
               </div>
             </div>
@@ -1009,22 +2645,108 @@
         `;
       }
 
-      if (item.type === "agentMessage") {
+      if (item.type === "subAgentActivity") {
+        const r = item.raw || {};
+        if (groupCtx) {
+          const launched = groupCtx.launchItemToRecord.get(itemIdx);
+          if (launched) {
+            return renderSubAgentCard(launched);
+          }
+          const compAct = groupCtx.completedItemAction.get(itemIdx);
+          if (compAct) {
+            if (compAct.mode === "absorb") return "";
+            const rec = compAct.record;
+            return `
+              <div class="subagent-chip">
+                <span class="chip-main"><span class="badge subagent">SUB-AGENT</span> ✓ 子代理 <strong>${esc(rec.shortName)}</strong> 已完成并回传主代理</span>
+                <div class="label-actions">
+                  <button type="button" class="mini-btn" data-scroll-subcard="${esc(rec.cardDomId)}">定位子代理卡片 ↑</button>
+                  <span>${fmtTime(item.completedAt || item.startedAt)}</span>
+                </div>
+              </div>
+            `;
+          }
+        }
+        // Inside child turn or intermediate parent ping (interacted / interrupted / pending spawn)
+        const targetPath = r.agentPath || "/root";
+        const name = shortAgentName(targetPath);
+        const kindMap = {
+          started: `启动子代理 ${name} (${targetPath})`,
+          interacted: targetPath === "/root" ? "↩ 向主代理 (/root) 同步阶段进展" : `↔ 向子代理 ${name} 发送协同消息`,
+          interrupted: `⏹ 子代理 ${name} 被中断`,
+          completed: `✓ 子代理 ${name} 已完成`,
+        };
+        const label = kindMap[r.kind] || `子代理事件 · ${r.kind || "activity"} (${targetPath})`;
+        return `
+          <div class="subagent-chip" data-item-id="${esc(item.id)}">
+            <span class="chip-main"><span class="badge subagent">SUB-AGENT</span> ${esc(label)}</span>
+            <span>${fmtTime(item.completedAt || item.startedAt)}</span>
+          </div>
+        `;
+      }
+
+      if (item.type === "collabAgentToolCall") {
+        const r = item.raw || {};
+        const tool = r.tool || "collab";
+        const dur = r.startedAtMs && r.completedAtMs ? fmtDuration(r.completedAtMs - r.startedAtMs) : "";
+        const label = tool === "wait"
+          ? `等待子代理返回汇总${dur ? " (" + dur + ")" : ""}`
+          : `协同调用 · ${tool}${r.prompt ? " — " + summarizePromptPreview(r.prompt) : ""}`;
+        if (!r.prompt) {
+          return `
+            <div class="subagent-chip" data-item-id="${esc(item.id)}">
+              <span class="chip-main"><span class="badge subagent">COLLAB</span> ${esc(label)}</span>
+              <span>${esc(item.status || "")}${dur ? " · " + esc(dur) : ""}</span>
+            </div>
+          `;
+        }
+        const isOpen = openDetailsState.has(item.id) ? openDetailsState.get(item.id) : false;
+        return `
+          <details class="card" data-item-id="${esc(item.id)}" ${isOpen ? "open" : ""}>
+            <summary>
+              <div class="card-left">
+                <span class="badge subagent">COLLAB</span>
+                <span class="card-title">${esc(label)}</span>
+              </div>
+              <span class="card-meta">${esc(item.status || "")}</span>
+            </summary>
+            <div class="card-body">
+              <pre class="code-out">${esc(r.prompt)}</pre>
+            </div>
+          </details>
+        `;
+      }
+
+      if (item.type === "imageView") {
+        const imgPath = item.raw?.path || "";
+        const base = imgPath.split("/").pop() || imgPath || "image";
+        return `
+          <div class="subagent-chip" data-item-id="${esc(item.id)}" style="border-color:rgba(57,197,207,0.28);background:rgba(57,197,207,0.04)">
+            <span class="chip-main"><span class="badge tool">IMAGE</span> 查看图片 ${esc(base)} <span style="opacity:0.7">${esc(imgPath)}</span></span>
+            <span>${fmtTime(item.completedAt || item.startedAt)}</span>
+          </div>
+        `;
+      }
+
+      if (item.type === "agentMessage" || item.type === "plan") {
         const hasLaterMessage = allItems.slice(itemIdx + 1).some((x) => x.type === "userMessage" || x.type === "agentMessage");
         const isInterrupted = item.status === "interrupted" || (item.status !== "completed" && (hasLaterMessage || turn?.status === "completed" || turn?.status === "interrupted"));
         const isLive = !isInterrupted && item.status !== "completed";
         const statusText = isInterrupted ? "· 已被插话打断" : isLive ? "· 实时生成中..." : "· 已完成";
-        const copyKey = registerCopy("msg:" + item.id, item.text || "");
+        const rawText = item.text || "";
+        const copyKey = registerCopy("msg:" + item.id, rawText);
+        const showFootCopy = rawText.length > 480 || rawText.split("\n").length > 10;
         return `
           <div class="assistant-box ${isInterrupted ? "interrupted-box" : ""}" data-item-id="${esc(item.id)}">
             <div class="assistant-label">
               <span>codex1 输出 ${statusText}</span>
               <div class="label-actions">
-                <button class="mini-btn" data-copy-key="${esc(copyKey)}">复制原文</button>
+                <button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(item.id)}" data-copy-key="${esc(copyKey)}">复制原文</button>
                 <span class="card-meta">${fmtTime(item.completedAt || item.startedAt)}</span>
               </div>
             </div>
-            <div class="markdown" data-live-field="text">${renderMarkdown(item.text || "(等待输出...)")}</div>
+            <div class="markdown" data-live-field="text">${renderMarkdown(rawText || "(等待输出...)")}</div>
+            ${showFootCopy ? `<div class="assistant-foot"><button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(item.id)}" data-copy-key="${esc(copyKey)}">复制原文</button></div>` : ""}
           </div>
         `;
       }
@@ -1057,6 +2779,9 @@
         if (item.exitCode !== null && item.exitCode !== undefined) metaParts.push(`exit ${item.exitCode}`);
         else metaParts.push(item.status || "running");
         if (item.durationMs) metaParts.push(`${item.durationMs}ms`);
+        const rawOut = item.commandOutput || "";
+        const isTruncated = rawOut.length > MAX_INLINE_OUTPUT_CHARS && !expandedLargeOutputs.has(item.id);
+        const shownOut = isTruncated ? rawOut.slice(0, MAX_INLINE_OUTPUT_CHARS) : rawOut;
         return `
           <details class="card" data-item-id="${esc(item.id)}" ${isOpen ? "open" : ""}>
             <summary>
@@ -1068,7 +2793,8 @@
             </summary>
             <div class="card-body">
               ${item.cwd ? `<div style="font-size:11px;color:var(--muted);margin-bottom:6px;font-family:var(--font-mono)">cwd: ${esc(item.cwd)}</div>` : ""}
-              <pre class="code-out" data-live-field="commandOutput">${esc(item.commandOutput || "(无输出 / 执行中...)")}</pre>
+              <pre class="code-out" data-live-field="commandOutput">${esc(shownOut || "(无输出 / 执行中...)")}</pre>
+              ${isTruncated ? `<div style="margin-top:8px"><button type="button" class="mini-btn" data-expand-output="${esc(item.id)}">展开完整输出（共 ${(rawOut.length / 1024).toFixed(1)} KB）</button></div>` : ""}
             </div>
           </details>
         `;
@@ -1130,15 +2856,201 @@
       `;
     }
 
-    function renderTimeline() {
+    function renderPagerBar(page, totalPages, isBottom = false) {
+      const firstGroupNo = page.slices[0].group.groupIdx + 1;
+      const lastGroupNo = page.slices[page.slices.length - 1].group.groupIdx + 1;
+      const loadX = computeLoadRatio(page.weight);
+      const pctOfCap = Math.min(100, Math.round((loadX / PAGE_LIMIT_MULTIPLIER) * 100));
+      const fillClass = pctOfCap >= 90 ? "high" : pctOfCap >= 75 ? "warn" : "";
+      const isLivePage = page.pageIdx === totalPages - 1;
+      const hasRunning = appState?.status === "running";
+
+      if (totalPages <= 1 && isBottom && pctOfCap < 65) {
+        return "";
+      }
+
+      const pageButtons = [];
+      for (let p = 0; p < totalPages; p++) {
+        const isLast = p === totalPages - 1;
+        const active = p === page.pageIdx;
+        const liveAlert = isLast && !active && hasRunning;
+        pageButtons.push(
+          `<button type="button" class="page-pill-btn ${active ? "active" : ""} ${liveAlert ? "live-alert" : ""}" data-goto-page="${p}">P${p + 1}${isLast ? (hasRunning ? " ●" : "") : ""}</button>`
+        );
+      }
+
+      return `
+        <nav class="pager-bar ${isBottom ? "pager-bottom" : ""}" aria-label="分页导航">
+          <div class="pager-info">
+            <span class="pager-title">📄 第 ${page.pageIdx + 1} / ${totalPages} 页${isLivePage ? "（实时页）" : "（历史归档页）"}</span>
+            <span>Turn #${firstGroupNo}–#${lastGroupNo}</span>
+            <span class="pager-meter" title="单页加载上限 = 当前基准长度 1.30x（${PAGE_CAP_13X.chars.toLocaleString()} 字符 / ${PAGE_CAP_13X.items} 条目 / ${PAGE_CAP_13X.groups} 主轮次）">
+              <span>单页负载 ${loadX.toFixed(2)}× / 1.30× (${pctOfCap}%)</span>
+              <span class="pager-track"><span class="pager-fill ${fillClass}" style="width:${pctOfCap}%"></span></span>
+            </span>
+          </div>
+          <div class="pager-actions">
+            ${
+              totalPages > 1
+                ? `
+                  <button type="button" class="mini-btn" data-page-nav="prev" ${page.pageIdx === 0 ? "disabled" : ""}>← 上一页</button>
+                  ${!isBottom && page.pageIdx > 0 ? `<button type="button" class="mini-btn" data-page-nav="prev-tail" title="切到上一页底部，方便连续向上回看">↑ 接上页末尾</button>` : ""}
+                  ${pageButtons.join("")}
+                  <button type="button" class="mini-btn" data-page-nav="next" ${isLivePage ? "disabled" : ""}>下一页 →</button>
+                  ${!isLivePage ? `<button type="button" class="mini-btn" data-page-nav="live" style="color:var(--green);border-color:rgba(63,185,80,0.5)">⚡ 最新实时页</button>` : ""}
+                `
+                : `<span style="font-size:11px;color:var(--muted);font-family:var(--font-mono)">超出 1.30× 自动分页</span>`
+            }
+          </div>
+        </nav>
+      `;
+    }
+
+    function computeSliceSignature(sl) {
+      const g = sl.group;
+      const t = g.parentTurn;
+      const pItems = t.items || [];
+      let sum = `${sl.sliceKey}|${t.id}|${t.status}|${(t.prompt || "").length}|${pItems.length}|${Boolean(t.pendingSteer)}|${Boolean(t.liveError)}|${Boolean(t.error)}`;
+      for (let i = sl.itemStart; i < sl.itemEnd; i++) {
+        const it = pItems[i];
+        if (!it) continue;
+        sum += `;${it.id}:${it.status}:${(it.text || "").length}:${(it.commandOutput || "").length}:${(it.reasoningContent || "").length}:${(it.reasoningSummary || []).join("").length}:${expandedLargeOutputs.has(it.id) ? 1 : 0}`;
+      }
+      for (const rec of g.subAgentRecords) {
+        const ct = rec.childTurn;
+        const cItems = ct.items || [];
+        const lastIt = cItems[cItems.length - 1];
+        sum += `|sub:${ct.id}:${ct.status}:${cItems.length}:${lastIt ? (lastIt.text || "").length + (lastIt.commandOutput || "").length : 0}`;
+      }
+      return sum;
+    }
+
+    function renderSliceHtml(sl) {
+      const g = sl.group;
+      const turn = g.parentTurn;
+      const idx = g.groupIdx;
+      const allItems = turn.items || [];
+      const sliceItemsHtml = [];
+      for (let ii = sl.itemStart; ii < sl.itemEnd; ii++) {
+        const rendered = renderItem(allItems[ii], ii, allItems, turn, g);
+        if (rendered) sliceItemsHtml.push(rendered);
+      }
+      if (sl.includeOrphanSubs && g.orphanRecords.length > 0) {
+        for (const rec of g.orphanRecords) {
+          sliceItemsHtml.push(renderSubAgentCard(rec));
+        }
+      }
+
+      const initialPromptInfo = resolveTurnInitialPrompt(turn);
+      const effectivePrompt = initialPromptInfo.text;
+      const effectiveSender = initialPromptInfo.wasOverwrittenBySteer ? "初始发送内容" : (turn.sender || "Agent -> codex1");
+      const itemsHtml = sliceItemsHtml.join("");
+      const promptCopyKey = effectivePrompt ? registerCopy("prompt:" + idx, effectivePrompt) : "";
+      const promptAnchorId = `msg-anchor-g${g.groupIdx}-prompt`;
+      const pendingSteerAnchorId = `msg-anchor-g${g.groupIdx}-pending-steer`;
+
+      const subOverviewHtml = sl.includePrompt && g.subAgentRecords.length > 0
+        ? (() => {
+            const roleCount = new Set(g.subAgentRecords.map((r) => r.agentPath)).size;
+            const pills = g.subAgentRecords
+              .map((rec) => {
+                const st = rec.childTurn.status || "running";
+                const icon = st === "completed" ? "✓" : st === "running" ? "●" : "!";
+                return `<button type="button" class="subagent-jump-pill st-${esc(st)}" data-scroll-subcard="${esc(rec.cardDomId)}">${esc(rec.shortName)} ${icon}</button>`;
+              })
+              .join("");
+            return `
+              <div class="subagent-overview">
+                <div class="subagent-overview-left">
+                  <span class="subagent-overview-title">🤖 子代理协作（${roleCount} 个角色 / ${g.subAgentRecords.length} 次子轮次）</span>
+                  ${pills}
+                </div>
+                <div class="label-actions">
+                  <button type="button" class="mini-btn" data-toggle-group-subs="open">展开子代理明细</button>
+                  <button type="button" class="mini-btn" data-toggle-group-subs="close">折叠子代理明细</button>
+                </div>
+              </div>
+            `;
+          })()
+        : "";
+
+      const pendingSteerHtml = sl.includeTailState && turn.pendingSteer
+        ? `
+          <div class="prompt-box steer-box js-msg-boundary" id="${esc(pendingSteerAnchorId)}">
+            <div class="prompt-label">
+              <span>⚡ 插话打断 / 正在注入当前回答...</span>
+              <span>${fmtTime(turn.pendingSteer.sentAt)}</span>
+            </div>
+            <pre class="prompt-text">${esc(turn.pendingSteer.text || "")}</pre>
+          </div>
+        `
+        : "";
+
+      const partLabel = sl.partTotal > 1 ? ` · 分段 ${sl.partIdx + 1}/${sl.partTotal}` : "";
+      const subBadge = g.subAgentRecords.length > 0 ? ` · ${g.subAgentRecords.length} 子代理` : "";
+
+      return `
+        <section class="turn" data-turn-idx="${g.parentTurnIdx}" data-slice-key="${esc(sl.sliceKey)}">
+          <div class="turn-head">
+            <span>Turn #${idx + 1}${partLabel}${subBadge} · ${esc(turn.id ? turn.id.slice(0, 12) : "pending")} · 发送于 ${fmtTime(turn.sentAt || turn.startedAt)}</span>
+            <span class="turn-status ${esc(turn.status || "")}">${esc(turn.status || "running")}</span>
+          </div>
+          ${
+            sl.includePrompt && effectivePrompt !== null && effectivePrompt !== undefined
+              ? `
+                <div class="prompt-box js-msg-boundary" id="${esc(promptAnchorId)}">
+                  <div class="prompt-label">
+                    <span>发送内容（${esc(effectiveSender)}）</span>
+                    <div class="label-actions">
+                      <button type="button" class="mini-btn copy-reply-btn" data-copy-turn-idx="${g.parentTurnIdx}" data-copy-key="${esc(promptCopyKey)}">复制</button>
+                      <span>${fmtTime(turn.sentAt)}</span>
+                    </div>
+                  </div>
+                  <pre class="prompt-text">${esc(effectivePrompt)}</pre>
+                </div>
+              `
+              : (sl.partIdx > 0 ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;font-family:var(--font-mono)">↳ 接 Turn #${idx + 1} 上一段...</div>` : "")
+          }
+          ${subOverviewHtml}
+          <div class="items-stack">${itemsHtml || '<div style="font-size:12px;color:var(--muted)">等待 codex1 响应...</div>'}${pendingSteerHtml}</div>
+          ${
+            sl.includeTailState && turn.liveError
+              ? `<div class="live-err">⚠️ ${esc(turn.liveError.message || JSON.stringify(turn.liveError))}${turn.liveError.additionalDetails ? " — " + esc(turn.liveError.additionalDetails) : ""}</div>`
+              : ""
+          }
+          ${
+            sl.includeTailState && turn.error
+              ? `<div class="final-err">Error: ${esc(turn.error.message || JSON.stringify(turn.error))}</div>`
+              : ""
+          }
+        </section>
+      `;
+    }
+
+    function bindDetailsListeners(root) {
+      root.querySelectorAll("details[data-item-id]").forEach((d) => {
+        if (d.dataset.boundToggle) return;
+        d.dataset.boundToggle = "1";
+        d.addEventListener("toggle", () => {
+          openDetailsState.set(d.dataset.itemId, d.open);
+        });
+      });
+    }
+
+    function renderTimeline(opts = {}) {
       const container = el("timeline");
       if (!appState || !appState.turns || appState.turns.length === 0) {
+        cachedPages = [];
+        cachedNavAll = [];
+        cachedNavMine = [];
+        itemIdToPageIdx.clear();
+        renderNavSidebar();
         container.innerHTML = `<div class="empty-state">codex1 已就绪（${esc(appState?.status || "starting")}），等待发送第一条指令...</div>`;
         return;
       }
 
       // Never wipe DOM while user is selecting or dragging text!
-      if (isPointerDown || hasActiveSelection()) {
+      if (isPointerDown || isDraggingSelection || hasActiveSelection()) {
         deferredFullRender = true;
         return;
       }
@@ -1147,78 +3059,104 @@
         openDetailsState.set(d.dataset.itemId, d.open);
       });
 
-      copyRegistry.clear();
+      const prevTotalPages = cachedPages.length;
+      const groups = buildTurnGroups(appState.turns);
+      const slices = buildPageSlices(groups);
+      cachedPages = paginateSlices(slices);
 
-      const html = appState.turns
-        .map((turn, idx) => {
-          const allItems = turn.items || [];
-          const itemsHtml = allItems.map((it, i) => renderItem(it, i, allItems, turn)).filter(Boolean).join("");
-          const promptCopyKey = turn.prompt ? registerCopy("prompt:" + idx, turn.prompt) : "";
-          const pendingSteerHtml = turn.pendingSteer
-            ? `
-              <div class="prompt-box steer-box">
-                <div class="prompt-label">
-                  <span>⚡ 插话打断 / 正在注入当前回答...</span>
-                  <span>${fmtTime(turn.pendingSteer.sentAt)}</span>
-                </div>
-                <pre class="prompt-text">${esc(turn.pendingSteer.text || "")}</pre>
-              </div>
-            `
-            : "";
-          return `
-            <section class="turn" data-turn-idx="${idx}">
-              <div class="turn-head">
-                <span>Turn #${idx + 1} · ${esc(turn.id ? turn.id.slice(0, 12) : "pending")} · 发送于 ${fmtTime(turn.sentAt)}</span>
-                <span class="turn-status ${esc(turn.status || "")}">${esc(turn.status || "running")}</span>
-              </div>
-              ${
-                turn.prompt !== null && turn.prompt !== undefined
-                  ? `
-                <div class="prompt-box">
-                  <div class="prompt-label">
-                    <span>发送内容（${esc(turn.sender || "Agent -> codex1")}）</span>
-                    <div class="label-actions">
-                      <button class="mini-btn" data-copy-key="${esc(promptCopyKey)}">复制</button>
-                      <span>${fmtTime(turn.sentAt)}</span>
-                    </div>
-                  </div>
-                  <pre class="prompt-text">${esc(turn.prompt)}</pre>
-                </div>
-              `
-                  : ""
-              }
-              <div class="items-stack">${itemsHtml || '<div style="font-size:12px;color:var(--muted)">等待 codex1 响应...</div>'}${pendingSteerHtml}</div>
-              ${
-                turn.liveError
-                  ? `<div class="live-err">⚠️ ${esc(turn.liveError.message || JSON.stringify(turn.liveError))}${turn.liveError.additionalDetails ? " — " + esc(turn.liveError.additionalDetails) : ""}</div>`
-                  : ""
-              }
-              ${
-                turn.error
-                  ? `<div class="final-err">Error: ${esc(turn.error.message || JSON.stringify(turn.error))}</div>`
-                  : ""
-              }
-            </section>
-          `;
-        })
-        .join("");
+      const { allEntries, mineEntries, itemMap } = collectNavAndItemMap(cachedPages);
+      cachedNavAll = allEntries;
+      cachedNavMine = mineEntries;
+      itemIdToPageIdx = itemMap;
 
-      container.innerHTML = html;
+      const lastPageIdx = Math.max(0, cachedPages.length - 1);
+      if (prevTotalPages === 0) {
+        currentPage = lastPageIdx;
+        followLatestPage = true;
+      } else if (followLatestPage && autoScroll && stickyBottom && !opts.skipAutoScroll) {
+        currentPage = lastPageIdx;
+      } else if (currentPage > lastPageIdx) {
+        currentPage = lastPageIdx;
+      }
 
-      container.querySelectorAll("details[data-item-id]").forEach((d) => {
-        d.addEventListener("toggle", () => {
-          openDetailsState.set(d.dataset.itemId, d.open);
-        });
-      });
+      const activePage = cachedPages[currentPage];
 
-      scrollToBottomIfAllowed();
+      let slicesWrap = container.querySelector(".js-page-slices");
+      let topPagerWrap = container.querySelector(".js-pager-top");
+      let bottomPagerWrap = container.querySelector(".js-pager-bottom");
+      if (!slicesWrap || !topPagerWrap || !bottomPagerWrap) {
+        container.innerHTML = `<div class="js-pager-top"></div><div class="js-page-slices"></div><div class="js-pager-bottom"></div>`;
+        topPagerWrap = container.querySelector(".js-pager-top");
+        slicesWrap = container.querySelector(".js-page-slices");
+        bottomPagerWrap = container.querySelector(".js-pager-bottom");
+      }
+
+      topPagerWrap.innerHTML = renderPagerBar(activePage, cachedPages.length, false);
+      bottomPagerWrap.innerHTML = renderPagerBar(activePage, cachedPages.length, true);
+
+      // Non-destructive keyed DOM reconciliation: NEVER detach unchanged <section class="turn"> nodes!
+      const desiredKeys = new Set(activePage.slices.map((s) => s.sliceKey));
+      for (const child of [...slicesWrap.children]) {
+        if (!desiredKeys.has(child.dataset.sliceKey)) {
+          child.remove();
+        }
+      }
+      const mountedByKey = new Map();
+      for (const child of slicesWrap.children) {
+        mountedByKey.set(child.dataset.sliceKey, child);
+      }
+
+      let cursor = slicesWrap.firstElementChild;
+      for (const sl of activePage.slices) {
+        const sig = computeSliceSignature(sl);
+        let node = mountedByKey.get(sl.sliceKey);
+        if (!node) {
+          const tpl = document.createElement("template");
+          tpl.innerHTML = renderSliceHtml(sl).trim();
+          node = tpl.content.firstElementChild;
+          node.dataset.sig = sig;
+          bindDetailsListeners(node);
+          slicesWrap.insertBefore(node, cursor);
+        } else {
+          if (node.dataset.sig !== sig) {
+            const tpl = document.createElement("template");
+            tpl.innerHTML = renderSliceHtml(sl).trim();
+            const fresh = tpl.content.firstElementChild;
+            fresh.dataset.sig = sig;
+            bindDetailsListeners(fresh);
+            slicesWrap.replaceChild(fresh, node);
+            node = fresh;
+          }
+          if (node === cursor) {
+            cursor = cursor.nextElementSibling;
+          } else {
+            slicesWrap.insertBefore(node, cursor);
+          }
+        }
+      }
+
+      renderNavSidebar();
+      syncActiveNavOnScroll();
+
+      if (!opts.skipAutoScroll) {
+        scrollToBottomIfAllowed();
+      }
     }
 
     // In-place streaming patch: updates ONLY the active item's body without rebuilding the whole page!
     function patchItemInPlace(item) {
+      if (isPointerDown || isDraggingSelection || hasActiveSelection()) {
+        deferredFullRender = true;
+        return true;
+      }
+      const ownerPage = item?.id ? itemIdToPageIdx.get(item.id) : undefined;
+      if (ownerPage !== undefined && ownerPage !== currentPage) {
+        // Streaming on another page while user reads an archive page — do not rebuild archive DOM!
+        return true;
+      }
       const node = document.querySelector(`[data-item-id="${CSS.escape(item.id)}"]`);
       if (!node) return false;
-      if (item.type === "agentMessage") {
+      if (item.type === "agentMessage" || item.type === "plan") {
         const target = node.querySelector('[data-live-field="text"]');
         if (target) {
           copyRegistry.set("msg:" + item.id, item.text || "");
@@ -1240,7 +3178,10 @@
       } else if (item.type === "commandExecution") {
         const target = node.querySelector('[data-live-field="commandOutput"]');
         if (target) {
-          target.textContent = item.commandOutput || "";
+          const rawOut = item.commandOutput || "";
+          target.textContent = rawOut.length > MAX_INLINE_OUTPUT_CHARS && !expandedLargeOutputs.has(item.id)
+            ? rawOut.slice(0, MAX_INLINE_OUTPUT_CHARS)
+            : rawOut;
           scrollToBottomIfAllowed();
           return true;
         }
@@ -1248,26 +3189,102 @@
       return false;
     }
 
-    // Event delegation for Copy buttons
+    // Event delegation for Copy, Pagination, Sub-Agent jumps & Large Output expansion
     el("timeline").addEventListener("click", async (e) => {
-      const btn = e.target.closest("button[data-copy-key]");
+      const pageBtn = e.target.closest("[data-goto-page]");
+      if (pageBtn) {
+        switchToPage(Number(pageBtn.dataset.gotoPage), "top");
+        return;
+      }
+      const navAct = e.target.closest("[data-page-nav]");
+      if (navAct) {
+        const act = navAct.dataset.pageNav;
+        if (act === "prev") switchToPage(currentPage - 1, "top");
+        else if (act === "prev-tail") switchToPage(currentPage - 1, "bottom");
+        else if (act === "next") switchToPage(currentPage + 1, "top");
+        else if (act === "live") switchToPage(cachedPages.length - 1, "live");
+        return;
+      }
+      const subJump = e.target.closest("[data-scroll-subcard]");
+      if (subJump) {
+        const card = document.getElementById(subJump.dataset.scrollSubcard);
+        if (card) {
+          stickyBottom = false;
+          updateAutoScrollBtn();
+          const headerH = el("topHeader")?.getBoundingClientRect().height || 52;
+          window.scrollTo({ top: Math.max(0, card.getBoundingClientRect().top + window.scrollY - headerH - 10), behavior: "instant" });
+          card.classList.remove("jump-flash");
+          void card.offsetWidth;
+          card.classList.add("jump-flash");
+        }
+        return;
+      }
+      const toggleSubs = e.target.closest("[data-toggle-group-subs]");
+      if (toggleSubs) {
+        const shouldOpen = toggleSubs.dataset.toggleGroupSubs === "open";
+        const turnSec = toggleSubs.closest("section.turn");
+        if (turnSec) {
+          turnSec.querySelectorAll("details.subagent-steps[data-item-id]").forEach((d) => {
+            d.open = shouldOpen;
+            openDetailsState.set(d.dataset.itemId, shouldOpen);
+          });
+        }
+        return;
+      }
+      const expandOut = e.target.closest("[data-expand-output]");
+      if (expandOut) {
+        expandedLargeOutputs.add(expandOut.dataset.expandOutput);
+        renderTimeline({ skipAutoScroll: true });
+        return;
+      }
+
+      const btn = e.target.closest("button[data-copy-key], button[data-copy-item], button[data-copy-turn-idx]");
       if (!btn) return;
-      const text = copyRegistry.get(btn.dataset.copyKey) ?? "";
+      let text = "";
+      // 1. Direct lookup from live appState.turns (immune to DOM cache reuse or snapshot copyRegistry clear!)
+      if (btn.dataset.copyItem && appState?.turns) {
+        const targetId = btn.dataset.copyItem;
+        for (const t of appState.turns) {
+          const found = (t.items || []).find((x) => x.id === targetId);
+          if (found) {
+            text = found.text || found.commandOutput || "";
+            break;
+          }
+        }
+      } else if (btn.dataset.copyTurnIdx !== undefined && appState?.turns) {
+        const t = appState.turns[Number(btn.dataset.copyTurnIdx)];
+        if (t) text = resolveTurnInitialPrompt(t).text || "";
+      }
+      // 2. Fallback to copyRegistry, then visible DOM text
+      if (!text && btn.dataset.copyKey) {
+        text = copyRegistry.get(btn.dataset.copyKey) ?? "";
+      }
+      if (!text) {
+        const box = btn.closest(".assistant-box, .subagent-conclusion, .prompt-box");
+        const contentNode = box?.querySelector(".markdown, .prompt-text");
+        if (contentNode) text = contentNode.innerText || contentNode.textContent || "";
+      }
       const oldLabel = btn.textContent;
-      try {
-        await navigator.clipboard.writeText(text);
-        btn.textContent = "已复制 ✓";
-      } catch {
+      let copied = false;
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        try {
+          await navigator.clipboard.writeText(text);
+          copied = true;
+        } catch {}
+      }
+      if (!copied) {
         const ta = document.createElement("textarea");
         ta.value = text;
+        ta.setAttribute("readonly", "");
         ta.style.position = "fixed";
+        ta.style.left = "-9999px";
         ta.style.opacity = "0";
         document.body.appendChild(ta);
         ta.select();
-        document.execCommand("copy");
+        try { copied = document.execCommand("copy"); } catch {}
         document.body.removeChild(ta);
-        btn.textContent = "已复制 ✓";
       }
+      btn.textContent = copied ? "已复制 ✓" : "复制失败，请手动选中复制";
       setTimeout(() => { btn.textContent = oldLabel; }, 1400);
     });
 
@@ -1359,6 +3376,12 @@
         updateHeader(); // Header only — never disturb timeline selection!
       });
 
+      es.addEventListener("models", (e) => {
+        if (!appState) return;
+        appState.availableModels = JSON.parse(e.data);
+        syncConfigControls();
+      });
+
       es.addEventListener("token_usage", (e) => {
         if (!appState) return;
         appState.tokenUsage = JSON.parse(e.data);
@@ -1432,13 +3455,71 @@
     }
 
     // Controls
+    if (el("btnNav")) {
+      el("btnNav").onclick = () => {
+        showNav = !showNav;
+        syncRawLayout();
+      };
+    }
+    if (el("btnCloseNav")) {
+      el("btnCloseNav").onclick = () => {
+        showNav = false;
+        syncRawLayout();
+      };
+    }
+    if (el("btnFilterMine")) {
+      el("btnFilterMine").onclick = () => {
+        navFilter = "mine";
+        renderNavSidebar();
+      };
+    }
+    if (el("btnFilterAll")) {
+      el("btnFilterAll").onclick = () => {
+        navFilter = "all";
+        renderNavSidebar();
+      };
+    }
+    if (el("btnPrevMsg")) {
+      el("btnPrevMsg").onclick = () => stepMessageBoundary(-1);
+    }
+    if (el("btnNextMsg")) {
+      el("btnNextMsg").onclick = () => stepMessageBoundary(1);
+    }
+    if (el("navList")) {
+      el("navList").addEventListener("click", (e) => {
+        const itemBtn = e.target.closest(".nav-item[data-nav-idx]");
+        if (!itemBtn) return;
+        const entries = getActiveNavEntries();
+        const entry = entries[Number(itemBtn.dataset.navIdx)];
+        if (entry) jumpToMessageEntry(entry);
+      });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        const tag = document.activeElement?.tagName;
+        if (tag === "TEXTAREA" || tag === "INPUT") return;
+        e.preventDefault();
+        stepMessageBoundary(e.key === "ArrowUp" ? -1 : 1);
+      }
+    });
+
     el("btnAutoScroll").onclick = () => {
       if (!autoScroll) {
         autoScroll = true;
         stickyBottom = true;
+        if (cachedPages.length > 0 && currentPage !== cachedPages.length - 1) {
+          switchToPage(cachedPages.length - 1, "live");
+          return;
+        }
+        followLatestPage = true;
         scrollToBottomIfAllowed();
       } else if (!stickyBottom) {
         stickyBottom = true;
+        if (cachedPages.length > 0 && currentPage !== cachedPages.length - 1) {
+          switchToPage(cachedPages.length - 1, "live");
+          return;
+        }
+        followLatestPage = true;
         scrollToBottomIfAllowed();
       } else {
         autoScroll = false;
@@ -1464,6 +3545,51 @@
         openDetailsState.set(d.dataset.itemId, false);
       });
     };
+
+    if (el("modelSelect")) {
+      el("modelSelect").onchange = () => {
+        const val = el("modelSelect").value;
+        if (val === "__custom__") {
+          const custom = prompt("输入自定义模型 ID（例如 gpt-6.3-astra）：", appState?.model || "");
+          if (!custom || !custom.trim()) {
+            syncConfigControls();
+            return;
+          }
+          applyConfigUpdate({ model: custom.trim() });
+          return;
+        }
+        const supported = getSupportedEffortsForModel(val);
+        const curEffort = appState?.effort || "";
+        const nextPatch = { model: val };
+        if (curEffort && !supported.includes(curEffort)) {
+          const meta = getModelMeta(val);
+          nextPatch.effort = supported.includes("high")
+            ? "high"
+            : (meta?.defaultReasoningEffort && supported.includes(meta.defaultReasoningEffort) ? meta.defaultReasoningEffort : supported[0]);
+        }
+        const fastCap = getFastTierInfo(val);
+        if (isFastTier(appState?.serviceTier) && fastCap.known && !fastCap.supported) {
+          nextPatch.serviceTier = null;
+        }
+        applyConfigUpdate(nextPatch);
+      };
+    }
+
+    if (el("effortSelect")) {
+      el("effortSelect").onchange = () => {
+        const val = el("effortSelect").value;
+        if (val) applyConfigUpdate({ effort: val });
+      };
+    }
+
+    if (el("btnFastTier")) {
+      el("btnFastTier").onclick = () => {
+        const fastCap = getFastTierInfo(appState?.model);
+        if (fastCap.known && !fastCap.supported) return;
+        const isFast = isFastTier(appState?.serviceTier);
+        applyConfigUpdate({ serviceTier: isFast ? null : "priority" });
+      };
+    }
 
     el("btnInterrupt").onclick = async () => {
       await fetch("/api/interrupt", { method: "POST" });
@@ -1494,6 +3620,10 @@
       if (!text) return;
       box.value = "";
       stickyBottom = true;
+      followLatestPage = true;
+      if (cachedPages.length > 0 && currentPage !== cachedPages.length - 1) {
+        currentPage = cachedPages.length - 1;
+      }
       updateAutoScrollBtn();
       const res = await fetch("/api/send", {
         method: "POST",

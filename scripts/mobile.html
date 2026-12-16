@@ -1,0 +1,82 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bridge · 远程会话</title>
+<style>
+*{box-sizing:border-box}body{max-width:720px;margin:0 auto;background:#f5f6f4;color:#213733;font:16px/1.6 -apple-system,sans-serif;padding:18px 16px 60px}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:22px}h2{font-size:17px;margin:0 0 8px}small{color:#536761}
+article,section{background:white;padding:16px;border-radius:16px;margin:12px 0;border:1px solid #dde5e0}
+button,textarea,input{font:inherit;padding:10px 12px;border-radius:10px;border:1px solid #c9d8d3;background:white;color:inherit}
+input,textarea{width:100%;margin-bottom:10px}button{cursor:pointer}button:disabled{opacity:.5}
+button.selected,button.primary{background:#105e50;color:white;border-color:#105e50}nav button{flex:1}
+pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}#notice{color:#974108}#mine{background:#e1efe9}
+#digits,input{font:26px monospace;letter-spacing:4px;text-align:center}canvas{display:block;max-width:240px;margin:auto;width:100%;image-rendering:pixelated}#fp{overflow-wrap:anywhere;font:14px monospace}#compose{position:sticky;bottom:0}textarea{display:block;resize:vertical}p{margin:9px 0}
+</style>
+<header><h1>Bridge · 远程会话</h1></header>
+<div id="notice" role="status"></div>
+<section id="manage" hidden><h2 id="state"></h2>
+<div id="steps"><p>用手机常用浏览器扫码或打开 <b id="addr"></b>。核对自签证书的 SHA-256 指纹。</p>
+<canvas id="qr"></canvas><div id="fp"></div>
+<p>手机点「开始配对」，把显示的 8 位码输入这里。只批准自己手上这台手机。</p>
+<input id="code" placeholder="8 位配对码" inputmode="numeric" autocomplete="off" maxlength="9">
+<button id="allow" class="primary">授权这台手机</button></div>
+<p>配对后，手机能直接向研究方案和清科华通两个 GPT 会话发送指令、查看历史及工具事件、重试、中断和重启，使用它们已有的 Mac 权限。撤销后禁止后续访问，已经提交的任务会继续运行。</p>
+<button id="revoke" hidden>撤销手机授权</button></section>
+<section id="welcome" hidden><h2>在 Mac 上验证一次</h2><p>用这台手机的常用浏览器配对。授权后进入完整会话页面，可查看历史及工具记录、发送和插话、中断、重试或重启。</p><button id="pair" class="primary">开始配对</button></section>
+<section id="waiting" hidden><h2>在 Mac 配对页输入这组数字</h2><p id="digits"></p><small id="limit"></small></section>
+<small id="time"></small>
+<script nonce="NONCE">
+const admin=/*ADMIN*/false,$=id=>document.getElementById(id),store='bridge.phone.v2';
+let timer,token='';
+function setToken(value){
+  token=value;
+  try{localStorage.setItem(store,value)}catch{throw Error('请允许此浏览器保存配对状态。')}
+}
+function screen(name){
+ for(const k of ['manage','welcome','waiting'])$(k).hidden=name!==k;
+ if(name!=='waiting')$('digits').textContent='';
+}
+function reset(){
+ clearTimeout(timer);token='';screen('welcome');
+ try{localStorage.removeItem(store)}catch{}
+}
+function run(fn){Promise.resolve().then(fn).catch(e=>$('notice').textContent=e.message)}
+async function api(route,data={}){
+ const headers={'Content-Type':'application/json','X-Bridge':'1'};
+ if(token)headers.Authorization='Bearer '+token;
+ const r=await fetch('/'+route,{method:'POST',headers,credentials:'omit',body:JSON.stringify(data)});
+ if(r.status===401){reset();throw Error('配对已失效，请重新配对。')}
+ if(!r.ok)throw Error(({400:'请检查配对码或消息内容。',409:route==='pair'?'已有手机配对，请先在 Mac 撤销旧授权。':'会话状态已变，请核对最新回复。',429:'请稍等一分钟再试。',502:'连接异常，请先查看最新消息，避免重复发送。'})[r.status]||'请求未完成，请刷新核对。');
+ return r.json()
+}
+function schedule(f,ms){clearTimeout(timer);timer=setTimeout(()=>run(f),ms)}
+function expiry(d){$('time').textContent='入口关闭时间 '+new Date(d.expires).toLocaleString()}
+async function manage(){
+ const d=await api('manage');screen('manage');expiry(d);
+ $('steps').hidden=!!d.pairedAt;$('revoke').hidden=!d.pairedAt;
+ $('state').textContent=d.pairedAt?'已配对 · '+new Date(d.pairedAt).toLocaleString():'配对一台手机';
+ $('addr').textContent='https://'+d.host+'/';$('fp').textContent=d.fingerprint;
+ const canvas=$('qr'),n=d.matrix.length;
+ if(!n){canvas.hidden=true;return}
+ canvas.width=canvas.height=(n+8)*8;
+ const ctx=canvas.getContext('2d');
+ ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.fillStyle='black';
+ d.matrix.forEach((row,y)=>row.forEach((cell,x)=>{if(cell)ctx.fillRect((x+4)*8,(y+4)*8,8,8)}));
+}
+$('allow').onclick=()=>run(async()=>{await api('allow',{code:$('code').value.replace(/\s/g,'')});$('code').value='';$('notice').textContent='';await manage()});
+$('revoke').onclick=()=>run(async()=>{await api('revoke');$('notice').textContent='已撤销。';await manage()});
+async function check(){
+ if(!token){screen('welcome');return}
+ try{
+ const d=await api('check');$('notice').textContent='';
+ if(d.code){screen('waiting');$('digits').textContent=d.code.slice(0,4)+' '+d.code.slice(4);
+ $('limit').textContent='配对码有效至 '+new Date(d.until).toLocaleTimeString()+'，授权后自动进入。';schedule(check,2200);return}
+ location.replace('/monitor');
+ }catch(e){if(token)schedule(check,4000);throw e}
+}
+$('pair').onclick=()=>run(async()=>{
+ $('pair').disabled=true;
+ try{const d=await api('pair');setToken(d.token);await check()}
+ finally{$('pair').disabled=false}
+});
+if(admin)run(manage);else{try{token=localStorage.getItem(store)||''}catch{}run(check)}
+</script></html>

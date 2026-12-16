@@ -12,6 +12,7 @@ const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.CODEX_BRIDGE_PORT || process.env.CODEX1_PORT || 47821);
 const HOST = process.env.CODEX_BRIDGE_HOST || process.env.CODEX1_HOST || "127.0.0.1";
+if (!["127.0.0.1","localhost","::1"].includes(HOST)) throw Error("Bridge 只允许本机监听");
 const WORKDIR = path.resolve(process.env.CODEX_BRIDGE_CWD || process.env.CODEX1_CWD || process.cwd());
 const INSTANCE_NAME = process.env.CODEX_BRIDGE_NAME || process.env.CODEX1_NAME || "codex1";
 const SUMMARY = process.env.CODEX_BRIDGE_SUMMARY || process.env.CODEX1_SUMMARY || "detailed";
@@ -38,8 +39,15 @@ function detectTopLevelConfigValue(key, fallback) {
   return fallback;
 }
 
-const MODEL = process.env.CODEX_BRIDGE_MODEL || process.env.CODEX1_MODEL || detectTopLevelConfigValue("model", "gpt-6.3-astra");
-const EFFORT = process.env.CODEX_BRIDGE_EFFORT || process.env.CODEX1_EFFORT || "high";
+function normalizeServiceTier(v) {
+  if (v === null || v === undefined || v === false) return null;
+  if (v === true) return "priority";
+  const s = String(v).trim().toLowerCase();
+  if (!s || s === "default" || s === "standard" || s === "none" || s === "off" || s === "normal" || s === "false") return null;
+  if (s === "fast" || s === "priority" || s === "true") return "priority";
+  return s;
+}
+
 const DATA_DIR = path.resolve(
   process.env.CODEX_BRIDGE_DATA_DIR || path.join(WORKDIR, ".codex-bridge", INSTANCE_NAME)
 );
@@ -49,6 +57,87 @@ const STATE_FILE = path.join(DATA_DIR, "state.json");
 const TURNS_FILE = path.join(DATA_DIR, "turns.json");
 const EVENTS_FILE = path.join(DATA_DIR, "events.jsonl");
 const HTML_FILE = path.join(__dirname, "index.html");
+
+const IS_FRESH = process.env.CODEX_BRIDGE_FRESH === "1" || process.env.CODEX1_FRESH === "1";
+
+function loadSavedState() {
+  try {
+    if (fs.existsSync(STATE_FILE)) {
+      const parsed = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+      if (parsed && typeof parsed === "object") return parsed;
+    }
+  } catch {
+    // ignore corrupt state file
+  }
+  return null;
+}
+
+const SAVED_STATE = IS_FRESH ? null : loadSavedState();
+const ENV_MODEL = process.env.CODEX_BRIDGE_MODEL || process.env.CODEX1_MODEL;
+const ENV_EFFORT = process.env.CODEX_BRIDGE_EFFORT || process.env.CODEX1_EFFORT;
+const HAS_ENV_SERVICE_TIER =
+  process.env.CODEX_BRIDGE_SERVICE_TIER !== undefined || process.env.CODEX1_SERVICE_TIER !== undefined;
+const ENV_SERVICE_TIER =
+  process.env.CODEX_BRIDGE_SERVICE_TIER !== undefined
+    ? process.env.CODEX_BRIDGE_SERVICE_TIER
+    : process.env.CODEX1_SERVICE_TIER;
+
+const MODEL =
+  ENV_MODEL ||
+  (typeof SAVED_STATE?.model === "string" && SAVED_STATE.model.trim() ? SAVED_STATE.model.trim() : "") ||
+  detectTopLevelConfigValue("model", null);
+const EFFORT =
+  ENV_EFFORT ||
+  (typeof SAVED_STATE?.effort === "string" && SAVED_STATE.effort.trim() ? SAVED_STATE.effort.trim() : "") ||
+  detectTopLevelConfigValue("model_reasoning_effort", null);
+const SERVICE_TIER = normalizeServiceTier(
+  HAS_ENV_SERVICE_TIER
+    ? ENV_SERVICE_TIER
+    : SAVED_STATE && Object.prototype.hasOwnProperty.call(SAVED_STATE, "serviceTier")
+      ? SAVED_STATE.serviceTier
+      : detectTopLevelConfigValue("service_tier", "")
+);
+
+function findModelMeta(modelId) {
+  const list = Array.isArray(state.availableModels) ? state.availableModels : [];
+  return list.find((m) => (m.id || m.model) === modelId) || null;
+}
+
+function modelSupportsServiceTier(meta, tier) {
+  if (!tier || tier === "flex") return true;
+  if (!meta || !Array.isArray(meta.serviceTiers)) return true;
+  return meta.serviceTiers.some(
+    (t) =>
+      String(t?.id || "").toLowerCase() === tier ||
+      (tier === "priority" && String(t?.name || "").toLowerCase() === "fast")
+  );
+}
+
+function parseServiceTierInput(raw, modelId) {
+  if (raw === null || raw === undefined || raw === false) return { ok: true, value: null };
+  if (raw === true) return { ok: true, value: "priority" };
+  const s = String(raw).trim().toLowerCase();
+  if (!s || ["default", "standard", "none", "off", "normal", "false"].includes(s)) {
+    return { ok: true, value: null };
+  }
+  if (["priority", "fast", "true"].includes(s)) {
+    return { ok: true, value: "priority" };
+  }
+  if (s === "flex") {
+    return { ok: true, value: "flex" };
+  }
+  const meta = findModelMeta(modelId);
+  const matched = (meta?.serviceTiers || []).find(
+    (t) => String(t?.id || "").toLowerCase() === s || String(t?.name || "").toLowerCase() === s
+  );
+  if (matched?.id) {
+    return { ok: true, value: String(matched.id).toLowerCase() };
+  }
+  return {
+    ok: false,
+    error: `Unsupported serviceTier "${raw}". Use "priority" (or "fast"), "default" (standard), or "flex".`,
+  };
+}
 
 function detectActiveModelProvider() {
   return detectTopLevelConfigValue("model_provider", "openai");
@@ -83,6 +172,7 @@ const state = {
   instanceName: INSTANCE_NAME,
   model: MODEL,
   effort: EFFORT,
+  serviceTier: SERVICE_TIER,
   modelProvider: detectActiveModelProvider(),
   summary: SUMMARY,
   sandbox: SANDBOX,
@@ -125,6 +215,7 @@ function saveThreadState() {
           threadId: state.threadId,
           model: state.model,
           effort: state.effort,
+          serviceTier: state.serviceTier,
           cwd: state.cwd,
           updatedAt: new Date().toISOString(),
         },
@@ -139,15 +230,9 @@ function saveThreadState() {
 }
 
 function loadSavedThreadId() {
-  try {
-    if (fs.existsSync(STATE_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-      if (parsed && typeof parsed.threadId === "string" && parsed.threadId.length > 0) {
-        return parsed.threadId;
-      }
-    }
-  } catch {
-    // ignore corrupt state file
+  const parsed = loadSavedState();
+  if (parsed && typeof parsed.threadId === "string" && parsed.threadId.length > 0) {
+    return parsed.threadId;
   }
   return null;
 }
@@ -213,6 +298,7 @@ function getSummarySnapshot() {
     instanceName: state.instanceName,
     model: state.model,
     effort: state.effort,
+    serviceTier: state.serviceTier,
     modelProvider: state.modelProvider,
     summary: state.summary,
     sandbox: state.sandbox,
@@ -223,6 +309,7 @@ function getSummarySnapshot() {
     activeTurnId: state.activeTurnId,
     childPid: state.childPid,
     cliVersion: state.cliVersion,
+    availableModels: state.availableModels,
     tokenUsage: state.tokenUsage,
     lastError: state.lastError,
     turns: state.turns,
@@ -237,10 +324,12 @@ function broadcastStatus() {
     activeTurnId: state.activeTurnId,
     childPid: state.childPid,
     cliVersion: state.cliVersion,
+    availableModels: state.availableModels,
     tokenUsage: state.tokenUsage,
     lastError: state.lastError,
     model: state.model,
     effort: state.effort,
+    serviceTier: state.serviceTier,
     modelProvider: state.modelProvider,
   });
 }
@@ -449,6 +538,19 @@ function handleServerNotification(method, params) {
       } else if (st === "idle") {
         state.status = "ready";
       }
+      broadcastStatus();
+      break;
+    }
+
+    case "thread/settings/updated": {
+      if (params?.threadId && state.threadId && params.threadId !== state.threadId) break;
+      const s = params?.threadSettings || params?.settings || params;
+      if (typeof s?.model === "string" && s.model) state.model = s.model;
+      if (typeof s?.effort === "string" && s.effort) state.effort = s.effort;
+      if (s && Object.prototype.hasOwnProperty.call(s, "serviceTier")) {
+        state.serviceTier = normalizeServiceTier(s.serviceTier);
+      }
+      saveThreadState();
       broadcastStatus();
       break;
     }
@@ -726,12 +828,15 @@ async function startCodexAppServer() {
     "app-server",
     "--stdio",
     "-c",
-    `model="${state.model}"`,
-    "-c",
-    `model_reasoning_effort="${state.effort}"`,
-    "-c",
     `model_reasoning_summary="${SUMMARY}"`,
   ];
+  if (state.model) args.push("-c", `model="${state.model}"`);
+  if (state.effort) args.push("-c", `model_reasoning_effort="${state.effort}"`);
+  if (state.serviceTier) {
+    args.push("-c", `service_tier="${state.serviceTier}"`);
+  } else if (normalizeServiceTier(detectTopLevelConfigValue("service_tier", ""))) {
+    args.push("-c", `service_tier="default"`);
+  }
 
   pushRawEvent("lifecycle", {
     action: "spawning",
@@ -837,11 +942,13 @@ async function startCodexAppServer() {
   try {
     const ml = await sendRpcRequest("model/list", { includeHidden: true });
     state.availableModels = Array.isArray(ml?.data) ? ml.data : Array.isArray(ml?.models) ? ml.models : [];
+    broadcast("models", state.availableModels);
     pushRawEvent("lifecycle", {
       action: "models_loaded",
       count: state.availableModels.length,
       selectedModel: state.model,
       selectedEffort: state.effort,
+      selectedServiceTier: state.serviceTier,
       activeModelProvider: state.modelProvider,
     });
   } catch (err) {
@@ -849,59 +956,51 @@ async function startCodexAppServer() {
   }
 
   // 2. Resume or start persistent thread pinned to the CURRENT active modelProvider
-  const savedThreadId = (process.env.CODEX_BRIDGE_FRESH === "1" || process.env.CODEX1_FRESH === "1") ? null : loadSavedThreadId();
-  let startedThread = null;
+  const savedThreadId = state.threadId || (IS_FRESH ? null : loadSavedThreadId());
+  const threadOptions = {
+    cwd: WORKDIR,
+    model: state.model,
+    modelProvider: state.modelProvider,
+    serviceTier: state.serviceTier,
+    approvalPolicy: "never",
+    sandbox: SANDBOX,
+    config: {
+      ...(state.effort ? { model_reasoning_effort: state.effort } : {}),
+      model_reasoning_summary: SUMMARY,
+      ...(state.serviceTier ? { service_tier: state.serviceTier } : {}),
+    },
+  };
+  let settings;
   if (savedThreadId) {
     try {
-      const res = await sendRpcRequest("thread/resume", {
+      settings = await sendRpcRequest("thread/resume", {
+        ...threadOptions,
         threadId: savedThreadId,
-        cwd: WORKDIR,
-        model: state.model,
-        modelProvider: state.modelProvider,
-        approvalPolicy: "never",
-        sandbox: SANDBOX,
         excludeTurns: true,
-        config: {
-          model_reasoning_effort: state.effort,
-          model_reasoning_summary: SUMMARY,
-        },
       });
-      startedThread = res?.thread || { id: savedThreadId };
-      if (startedThread?.modelProvider) {
-        state.modelProvider = startedThread.modelProvider;
-      }
       pushRawEvent("lifecycle", {
         action: "thread_resumed",
-        threadId: startedThread.id,
-        model: startedThread.model || state.model,
-        modelProvider: startedThread.modelProvider || state.modelProvider,
-        reasoningEffort: startedThread.reasoningEffort || state.effort,
+        threadId: settings?.thread?.id || savedThreadId,
+        model: settings?.model || state.model,
+        modelProvider: settings?.modelProvider || state.modelProvider,
+        reasoningEffort: settings?.reasoningEffort || state.effort,
+        serviceTier: settings?.serviceTier,
       });
     } catch (err) {
       pushRawEvent("lifecycle", { action: "thread_resume_failed", savedThreadId, error: err.message });
     }
   }
 
-  if (!startedThread) {
-    const res = await sendRpcRequest("thread/start", {
-      cwd: WORKDIR,
-      model: state.model,
-      modelProvider: state.modelProvider,
-      approvalPolicy: "never",
-      sandbox: SANDBOX,
-      config: {
-        model_reasoning_effort: state.effort,
-        model_reasoning_summary: SUMMARY,
-      },
-    });
-    startedThread = res?.thread;
-    if (startedThread?.modelProvider) {
-      state.modelProvider = startedThread.modelProvider;
-    }
-    pushRawEvent("lifecycle", { action: "thread_started", thread: startedThread });
+  if (!settings) {
+    settings = await sendRpcRequest("thread/start", threadOptions);
+    pushRawEvent("lifecycle", { action: "thread_started", thread: settings?.thread, serviceTier: settings?.serviceTier });
   }
 
-  state.threadId = startedThread?.id || state.threadId;
+  state.model = settings?.model || settings?.thread?.model || state.model;
+  state.effort = settings?.reasoningEffort || settings?.thread?.reasoningEffort || state.effort;
+  state.modelProvider = settings?.modelProvider || settings?.thread?.modelProvider || state.modelProvider;
+  if (settings?.serviceTier !== undefined) state.serviceTier = normalizeServiceTier(settings.serviceTier);
+  state.threadId = settings?.thread?.id || state.threadId;
   saveThreadState();
 
   // Set thread name to codex1 (best effort)
@@ -917,8 +1016,8 @@ async function startCodexAppServer() {
 }
 
 async function sendPromptToCodex(text, sender = "Agent -> codex1") {
-  if (!state.threadId) {
-    throw new Error("codex1 thread is not ready yet");
+  if (!state.threadId || !["ready", "running"].includes(state.status)) {
+    throw new Error("Codex thread is not ready yet");
   }
   const cleanText = String(text || "");
   if (!cleanText.trim()) {
@@ -940,56 +1039,23 @@ async function sendPromptToCodex(text, sender = "Agent -> codex1") {
     pushRawEvent("steer_sent", { turnId: activeTurn.id, sender, text: cleanText });
     broadcast("turn_updated", activeTurn);
 
-    let res;
     try {
-      res = await sendRpcRequest("turn/start", {
+      const result = await sendRpcRequest("turn/steer", {
         threadId: state.threadId,
+        expectedTurnId: activeTurn.id,
         input: [{ type: "text", text: cleanText }],
-        model: state.model,
-        effort: state.effort,
-        summary: SUMMARY,
-        approvalPolicy: "never",
-        cwd: WORKDIR,
       });
+      return { ok: true, steered: true, threadId: state.threadId, turnId: result.turnId };
     } catch (err) {
       activeTurn.pendingSteer = null;
       broadcast("turn_updated", activeTurn);
       throw err;
     }
-
-    const turnId = res?.turn?.id || activeTurn.id;
-    // Race guard: if previous turn completed right before our request arrived, Codex started a new turn
-    if (turnId && turnId !== activeTurn.id) {
-      activeTurn.pendingSteer = null;
-      broadcast("turn_updated", activeTurn);
-      let newTurn = state.turns.find((t) => t.id === turnId);
-      if (!newTurn) {
-        newTurn = {
-          id: turnId,
-          sender,
-          prompt: cleanText,
-          sentAt,
-          startedAt: new Date().toISOString(),
-          completedAt: null,
-          status: res?.turn?.status || "running",
-          error: null,
-          items: [],
-        };
-        state.turns.push(newTurn);
-      } else {
-        newTurn.sender = sender;
-        newTurn.prompt = cleanText;
-      }
-      state.activeTurnId = turnId;
-      state.status = "running";
-      broadcast("turns_sync", state.turns);
-      broadcastStatus();
-      return { ok: true, steered: false, threadId: state.threadId, turnId };
-    }
-
-    return { ok: true, steered: true, threadId: state.threadId, turnId };
   }
 
+  if (state.turns.some((turn) => turn.status === "sending")) {
+    throw new Error("A prompt is awaiting confirmation from Codex. Check the session before retrying.");
+  }
   const turnRecord = {
     id: null,
     sender,
@@ -1012,6 +1078,7 @@ async function sendPromptToCodex(text, sender = "Agent -> codex1") {
       input: [{ type: "text", text: cleanText }],
       model: state.model,
       effort: state.effort,
+      serviceTier: state.serviceTier,
       summary: SUMMARY,
       approvalPolicy: "never",
       cwd: WORKDIR,
@@ -1026,24 +1093,13 @@ async function sendPromptToCodex(text, sender = "Agent -> codex1") {
 
   const turnId = res?.turn?.id || null;
   if (turnId) {
-    // Race guard: if Codex steered an existing turn instead of creating a new one, drop duplicate turnRecord
-    const existing = state.turns.find((t) => t !== turnRecord && t.id === turnId);
-    if (existing) {
-      const dupIdx = state.turns.indexOf(turnRecord);
-      if (dupIdx !== -1) state.turns.splice(dupIdx, 1);
-      existing.pendingSteer = { sender, text: cleanText, sentAt: turnRecord.sentAt };
+    turnRecord.id = turnId;
+    if (!turnRecord.completedAt) {
+      turnRecord.status = res?.turn?.status || "running";
+      turnRecord.startedAt ||= new Date().toISOString();
       state.activeTurnId = turnId;
       state.status = "running";
-      broadcast("turns_sync", state.turns);
-      broadcastStatus();
-      return { ok: true, steered: true, threadId: state.threadId, turnId };
     }
-
-    turnRecord.id = turnId;
-    turnRecord.status = res?.turn?.status || "running";
-    turnRecord.startedAt = new Date().toISOString();
-    state.activeTurnId = turnId;
-    state.status = "running";
     broadcast("turn_updated", turnRecord);
     broadcastStatus();
   }
@@ -1055,11 +1111,9 @@ async function interruptActiveTurn() {
   if (!state.threadId || !state.activeTurnId) {
     return { ok: false, message: "No active turn to interrupt" };
   }
-  await sendRpcRequest("turn/interrupt", {
-    threadId: state.threadId,
-    turnId: state.activeTurnId,
-  });
-  return { ok: true, interruptedTurnId: state.activeTurnId };
+  const { threadId, activeTurnId } = state;
+  await sendRpcRequest("turn/interrupt", { threadId, turnId: activeTurnId });
+  return { ok: true, threadId, interruptedTurnId: activeTurnId };
 }
 
 // ============================================================
@@ -1067,16 +1121,21 @@ async function interruptActiveTurn() {
 // ============================================================
 function readJsonBody(req) {
   return new Promise((resolve, reject) => {
-    let body = "";
+    let size = 0;
+    const chunks = [];
     req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 5 * 1024 * 1024) {
+      size += chunk.length;
+      if (size > 5 * 1024 * 1024) {
         reject(new Error("Request body too large"));
+        return;
       }
+      chunks.push(chunk);
     });
     req.on("end", () => {
       try {
-        resolve(body ? JSON.parse(body) : {});
+        const body = size ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
+        resolve(body);
       } catch (err) {
         reject(new Error("Invalid JSON body"));
       }
@@ -1093,6 +1152,11 @@ function sendJson(res, statusCode, obj) {
   res.end(JSON.stringify(obj));
 }
 
+function matchesTarget(body) {
+  return (!("expectedThreadId" in body) || body.expectedThreadId === state.threadId) &&
+    (!("expectedTurnId" in body) || body.expectedTurnId === state.activeTurnId);
+}
+
 const STATIC_MIME = {
   ".css": "text/css; charset=utf-8",
   ".js": "application/javascript; charset=utf-8",
@@ -1107,7 +1171,13 @@ const STATIC_MIME = {
 const VENDOR_ROOT = path.resolve(__dirname, "vendor");
 
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url || "/", `http://${req.headers.host || HOST}`);
+  const allowed = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, `[::1]:${PORT}`]);
+  if (!allowed.has(req.headers.host) || (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`)) {
+    return sendJson(res, 403, {ok:false,error:"Local requests only"});
+  }
+  let url;
+  try { url = new URL(req.url || "/", `http://${req.headers.host}`); }
+  catch { return sendJson(res, 400, {ok:false}); }
   const pathname = url.pathname;
 
   if (req.method === "GET" && pathname.startsWith("/vendor/")) {
@@ -1157,6 +1227,7 @@ const server = http.createServer(async (req, res) => {
       cliVersion: state.cliVersion,
       model: state.model,
       effort: state.effort,
+      serviceTier: state.serviceTier,
       modelProvider: state.modelProvider,
       pid: process.pid,
       childPid: state.childPid,
@@ -1168,6 +1239,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       currentModel: state.model,
       currentEffort: state.effort,
+      currentServiceTier: state.serviceTier,
       models: state.availableModels,
     });
     return;
@@ -1176,11 +1248,62 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && pathname === "/api/config") {
     try {
       const body = await readJsonBody(req);
-      if (typeof body.model === "string" && body.model.trim()) state.model = body.model.trim();
-      if (typeof body.effort === "string" && body.effort.trim()) state.effort = body.effort.trim();
+      let nextModel = state.model;
+      let nextEffort = state.effort;
+      let nextServiceTier = state.serviceTier;
+      let explicitTierRequested = false;
+
+      if (typeof body.model === "string" && body.model.trim()) {
+        nextModel = body.model.trim();
+      }
+      if (typeof body.effort === "string" && body.effort.trim()) {
+        nextEffort = body.effort.trim();
+      }
+      if ("serviceTier" in body || "service_tier" in body || "fast" in body) {
+        explicitTierRequested = true;
+        const rawTier = "serviceTier" in body
+          ? body.serviceTier
+          : "service_tier" in body
+            ? body.service_tier
+            : body.fast;
+        const parsed = parseServiceTierInput(rawTier, nextModel);
+        if (!parsed.ok) {
+          sendJson(res, 400, { ok: false, error: parsed.error });
+          return;
+        }
+        nextServiceTier = parsed.value;
+      }
+
+      const targetMeta = findModelMeta(nextModel);
+      if (nextServiceTier && !modelSupportsServiceTier(targetMeta, nextServiceTier)) {
+        if (explicitTierRequested) {
+          sendJson(res, 400, {
+            ok: false,
+            error: `Model "${nextModel}" does not support serviceTier "${nextServiceTier}".`,
+          });
+          return;
+        }
+        nextServiceTier = null;
+      }
+
+      state.model = nextModel;
+      state.effort = nextEffort;
+      state.serviceTier = nextServiceTier;
       saveThreadState();
+      if (state.threadId && child && child.stdin.writable) {
+        try {
+          await sendRpcRequest("thread/settings/update", {
+            threadId: state.threadId,
+            model: state.model,
+            effort: state.effort,
+            serviceTier: state.serviceTier,
+          });
+        } catch (err) {
+          pushRawEvent("lifecycle", { action: "thread_settings_update_skipped", error: err.message });
+        }
+      }
       broadcastStatus();
-      sendJson(res, 200, { ok: true, model: state.model, effort: state.effort });
+      sendJson(res, 200, { ok: true, model: state.model, effort: state.effort, serviceTier: state.serviceTier });
     } catch (err) {
       sendJson(res, 400, { ok: false, error: err.message });
     }
@@ -1221,6 +1344,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && pathname === "/api/send") {
     try {
       const body = await readJsonBody(req);
+      if (!matchesTarget(body) ||
+          (body.idleOnly && (state.status !== "ready" || state.activeTurnId || state.turns.some(t => t.status === "sending")))) {
+        return sendJson(res, 409, {ok:false,error:"Thread changed or busy"});
+      }
       const result = await sendPromptToCodex(body.text, body.sender || "Agent -> codex1");
       sendJson(res, 200, result);
     } catch (err) {
@@ -1231,6 +1358,9 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && pathname === "/api/interrupt") {
     try {
+      if (!matchesTarget(await readJsonBody(req))) {
+        return sendJson(res, 409, { ok: false, error: "Thread or turn changed" });
+      }
       const result = await interruptActiveTurn();
       sendJson(res, 200, result);
     } catch (err) {
@@ -1241,7 +1371,12 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && pathname === "/api/retry") {
     try {
+      const body = await readJsonBody(req);
       const lastTurn = [...state.turns].reverse().find((t) => t.prompt);
+      if (!matchesTarget(body) ||
+          ("expectedLastTurnId" in body && body.expectedLastTurnId !== lastTurn?.id)) {
+        return sendJson(res, 409, { ok: false, error: "Thread or turn changed" });
+      }
       if (!lastTurn) {
         sendJson(res, 400, { ok: false, error: "No previous prompt to retry" });
         return;
@@ -1256,6 +1391,9 @@ const server = http.createServer(async (req, res) => {
 
   if (req.method === "POST" && pathname === "/api/restart") {
     try {
+      if (!matchesTarget(await readJsonBody(req))) {
+        return sendJson(res, 409, { ok: false, error: "Thread or turn changed" });
+      }
       await restartCodexAppServer("manual UI/API restart");
       sendJson(res, 200, {
         ok: true,

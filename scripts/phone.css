@@ -1,0 +1,53 @@
+html {-webkit-text-size-adjust:100%; text-size-adjust:100%}
+#phones,#rooms,#phoneMenu:not([hidden]){display:flex;align-items:center;gap:6px}
+#phones{width:100%;justify-content:space-between}
+#phoneMenu:not([hidden]){width:100%;justify-content:space-between;color:var(--muted)}
+#topHeader{position:sticky;padding-top:max(6px,env(safe-area-inset-top));gap:6px}
+button{touch-action:manipulation}
+button:disabled{opacity:.55}
+#rooms button.active{font-weight:650}
+#directInput{min-width:0}
+#composerBar{bottom:var(--keyboard,0px);padding-bottom:max(10px,env(safe-area-inset-bottom))}
+#timeline{padding-bottom:calc(var(--bar,76px) + var(--keyboard,0px) + 16px)}
+.raw-kind,.live-err,.final-err{overflow-wrap:anywhere}
+.raw-list{overscroll-behavior:contain}
+@media(max-width:1000px),(pointer:coarse){
+ #topHeader{padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right));padding-bottom:7px;gap:5px}
+ #rooms{flex:1;min-width:0;overflow-x:auto}
+ #topHeader .brand,#topHeader .controls{flex-wrap:nowrap;width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+ #topHeader .brand>*{flex-shrink:0}
+ #topHeader .brand{gap:5px}
+ .logo{font-size:13px}
+ #ssePill,#statusPill{order:-1}
+ .logo{order:-2}
+ button,#composerBar button.send-btn{min-height:42px;font-size:14px;padding:8px 12px}
+ button.mini-btn{font-size:12px;min-height:34px;padding:5px 9px}
+ #topHeader .controls button{min-height:38px;font-size:13px;padding:6px 10px}
+ #topHeader:has(#more[aria-expanded="true"]) .controls,#topHeader:has(#more[aria-expanded="true"]) .brand{flex-wrap:wrap}
+ #topHeader:has(#more[aria-expanded="true"]){max-height:65dvh;overflow:auto}
+ #topHeader .pill{font-size:11px}
+ #more{color:var(--accent)}
+ #timeline{padding-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));padding-top:10px}
+ .turn{padding:8px;margin-bottom:12px}
+ .turn-head{font-size:11px;gap:4px}
+ .prompt-box,.assistant-box,.card-body{padding:9px}
+ .prompt-label,.assistant-label,.label-actions{flex-wrap:wrap;gap:5px;overflow-wrap:anywhere}
+ .markdown,.prompt-text{font-size:16px;line-height:1.7}
+ .markdown table{font-size:14px}
+ .markdown th,.markdown td{min-width:7em}
+ .markdown pre,.math-display,.markdown .table-wrap,.math-inline{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain}
+ .math-inline{display:inline-block;vertical-align:middle;overflow-y:hidden}
+ .markdown pre code,pre.code-out{font-size:13px}
+ details.card summary{min-height:46px;padding:8px;gap:5px;flex-wrap:wrap}
+ .card-left{min-width:60%}
+ .card-meta{max-width:100%;overflow-wrap:anywhere}
+ #composerBar{gap:8px;padding-top:8px;padding-inline:max(10px,env(safe-area-inset-left)) max(10px,env(safe-area-inset-right))}
+ #directInput{font-size:16px;min-height:44px;max-height:min(160px,30dvh);padding:9px 10px}
+ #composerBar button.send-btn{height:44px}
+ #rawPane{width:min(100%,520px);bottom:var(--keyboard,0px);padding-bottom:env(safe-area-inset-bottom)}
+ .raw-list{font-size:12px}
+ .raw-item-head{flex-wrap:wrap}
+}
+@media(max-height:510px),(max-width:760px){
+ body.typing #topHeader:not(:has(#more[aria-expanded="true"])) :is(.brand,.controls){display:none}
+}
