@@ -1808,18 +1808,25 @@
       fastBtn.disabled = configSaving || fastUnsupported;
     }
 
+    async function postToThread(route, payload = {}) {
+      const expectedThreadId = appState?.threadId;
+      if (!expectedThreadId) throw new Error("会话线程尚未就绪。");
+      const res = await fetch("/api/" + route, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, expectedThreadId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw new Error(data.error || data.message || "操作失败");
+      return data;
+    }
+
     async function applyConfigUpdate(patch) {
       if (configSaving) return;
       configSaving = true;
       syncConfigControls();
       try {
-        const res = await fetch("/api/config", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(patch),
-        });
-        const data = await res.json();
-        if (!data.ok) throw new Error(data.error || JSON.stringify(data));
+        const data = await postToThread("config", patch);
         if (appState) {
           appState.model = data.model;
           appState.effort = data.effort;
@@ -1849,7 +1856,11 @@
       }
       el("providerPill").textContent = "provider: " + (appState.modelProvider || "-");
       document.title = `${appState.instanceName || "codex1"} · Live Monitor (${appState.model || "-"} ${appState.effort || "-"}${curTier ? " " + (isFast ? "fast" : curTier) : ""})`;
-      el("statusPill").textContent = appState.status || "-";
+      const lastError = typeof appState.lastError === "string"
+        ? appState.lastError
+        : appState.lastError?.error?.message || "";
+      el("statusPill").textContent = appState.status === "error" ? "会话启动失败" : appState.status || "-";
+      el("statusPill").title = lastError;
       el("statusDot").className = "dot " + (appState.status || "");
       el("threadPill").textContent = "thread: " + (appState.threadId ? appState.threadId.slice(0, 14) + "..." : "-");
       el("threadPill").title = appState.threadId || "";
@@ -1863,6 +1874,7 @@
       }
       const sendBtn = el("btnSend");
       const inputBox = el("directInput");
+      sendBtn.disabled = !appState.threadId || !["ready", "running"].includes(appState.status);
       if (appState.status === "running") {
         sendBtn.textContent = "插话打断";
         sendBtn.classList.add("steer-mode");
@@ -1870,7 +1882,9 @@
       } else {
         sendBtn.textContent = "发送给 codex1";
         sendBtn.classList.remove("steer-mode");
-        inputBox.placeholder = "也可在此直接向 codex1 发消息（Cmd/Ctrl+Enter 发送）...";
+        inputBox.placeholder = appState.status === "error" && lastError
+          ? lastError
+          : `也可在此直接向 ${appState.instanceName || "Codex"} 发消息（Cmd/Ctrl+Enter 发送）...`;
       }
       syncConfigControls();
       syncRawLayout();
@@ -3363,8 +3377,18 @@
         el("ssePill").className = "pill sse-bad";
       };
 
+      function acceptThread(next) {
+        if (!appState?.threadId || next.threadId === appState.threadId) return true;
+        es.close?.();
+        el("ssePill").textContent = "端口对应的线程已变化，请刷新核对";
+        el("ssePill").className = "pill sse-bad";
+        return false;
+      }
+
       es.addEventListener("snapshot", (e) => {
-        appState = JSON.parse(e.data);
+        const snapshot = JSON.parse(e.data);
+        if (!acceptThread(snapshot)) return;
+        appState = snapshot;
         el("rawList").innerHTML = "";
         (appState.rawEvents || []).slice(-100).forEach(appendRawDom);
         scheduleRender();
@@ -3372,7 +3396,9 @@
 
       es.addEventListener("status", (e) => {
         if (!appState) return;
-        Object.assign(appState, JSON.parse(e.data));
+        const status = JSON.parse(e.data);
+        if (!acceptThread(status)) return;
+        Object.assign(appState, status);
         updateHeader(); // Header only — never disturb timeline selection!
       });
 
@@ -3592,46 +3618,56 @@
     }
 
     el("btnInterrupt").onclick = async () => {
-      await fetch("/api/interrupt", { method: "POST" });
+      try {
+        await postToThread("interrupt", { expectedTurnId: appState?.activeTurnId });
+      } catch (err) {
+        alert("中断失败: " + err.message);
+      }
     };
 
     el("btnRetry").onclick = async () => {
-      const res = await fetch("/api/retry", { method: "POST" });
-      const data = await res.json();
-      if (!data.ok) alert("重试失败: " + (data.error || JSON.stringify(data)));
+      try {
+        await postToThread("retry");
+      } catch (err) {
+        alert("重试失败: " + err.message);
+      }
     };
 
     el("btnRestart").onclick = async () => {
       el("btnRestart").disabled = true;
       el("btnRestart").textContent = "重启中...";
       try {
-        const res = await fetch("/api/restart", { method: "POST" });
-        const data = await res.json();
-        if (!data.ok) alert("重启失败: " + (data.error || JSON.stringify(data)));
+        await postToThread("restart");
+      } catch (err) {
+        alert("重启失败: " + err.message);
       } finally {
         el("btnRestart").disabled = false;
         el("btnRestart").textContent = "重载/重启";
       }
     };
 
+    let desktopSendPending = false;
     async function sendFromUI() {
       const box = el("directInput");
-      const text = box.value.trim();
-      if (!text) return;
-      box.value = "";
+      const draft = box.value;
+      const text = draft.trim();
+      if (!text || desktopSendPending || el("btnSend").disabled) return;
+      desktopSendPending = true;
+      try {
+        await postToThread("send", { text, sender: `User (Web UI) -> ${appState?.instanceName || "codex"}` });
+      } catch (err) {
+        alert("发送失败: " + err.message);
+        return;
+      } finally {
+        desktopSendPending = false;
+      }
+      if (box.value === draft) box.value = "";
       stickyBottom = true;
       followLatestPage = true;
       if (cachedPages.length > 0 && currentPage !== cachedPages.length - 1) {
         currentPage = cachedPages.length - 1;
       }
       updateAutoScrollBtn();
-      const res = await fetch("/api/send", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, sender: "User (Web UI) -> codex1" }),
-      });
-      const data = await res.json();
-      if (!data.ok) alert("发送失败: " + (data.error || JSON.stringify(data)));
     }
 
     el("btnSend").onclick = sendFromUI;

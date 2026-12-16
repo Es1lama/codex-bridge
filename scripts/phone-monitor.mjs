@@ -21,7 +21,7 @@ edit('    el("btnInterrupt").onclick', '    el("btnSend").onclick',load('./phone
 edit('    connectSSE();',null,'    startPhone();');
 edit('      syncRawLayout();\n    }\n\n    function registerCopy',null,'      phoneHeader();\n      syncRawLayout();\n    }\n\n    function registerCopy');
 // index.html now natively handles incremental per-slice DOM reuse, sub-agent grouping & 1.3x pagination.
-edit('        appState = JSON.parse(e.data);',null,'        copyRegistry.clear();cachedPages=[];currentPage=0;followLatestPage=true;appState = JSON.parse(e.data);');
+edit('        appState = snapshot;',null,'        copyRegistry.clear();cachedPages=[];currentPage=0;followLatestPage=true;appState = snapshot;');
 edit('        appState.turns = JSON.parse(e.data);',null,'        appState.turns = JSON.parse(e.data);');
 edit('        <span>codex1 输出',null,'        <span>${esc(appState.instanceName)} 输出');
 edit('codex1 已就绪',null,'${esc(appState.instanceName)} 已就绪');

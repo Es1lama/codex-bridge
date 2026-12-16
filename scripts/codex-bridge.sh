@@ -22,6 +22,7 @@ HAS_SERVICE_TIER="0"
 SANDBOX="workspace-write"
 DATA_DIR=""
 FRESH="0"
+THREAD_ID=""
 SENDER=""
 
 usage() {
@@ -29,15 +30,15 @@ usage() {
 Usage: codex-bridge.sh <command> [options] [args]
 
 Commands:
-  start     [--name codex1] [--port 47821] [--cwd DIR] [--model M] [--effort E] [--service-tier priority|default|flex | --fast | --standard | --no-fast] [--sandbox MODE] [--data-dir DIR] [--fresh]
-  status    [--port 47821]
-  send      [--port 47821] [--sender LABEL] <prompt | ->
+  start     [--name codex1] [--port 47821] [--cwd DIR] [--thread ID | --fresh] [--model M] [--effort E] [--service-tier priority|default|flex | --fast | --standard | --no-fast] [--sandbox MODE] [--data-dir DIR]
+  status    [--port 47821] [--thread ID]
+  send      [--port 47821] [--thread ID] [--sender LABEL] <prompt | ->
   relay     --port PORT --thread ID --session OPENCODE_ID --seq N [N ...] [--note FILE] [--send]
-  last      [--port 47821]
-  interrupt [--port 47821]
-  restart   [--port 47821]
-  config    [--port 47821] [--model M] [--effort E] [--service-tier priority|default|flex | --fast | --standard | --no-fast]
-  stop      [--port 47821]
+  last      [--port 47821] [--thread ID]
+  interrupt [--port 47821] [--thread ID]
+  restart   [--port 47821] [--thread ID]
+  config    [--port 47821] [--thread ID] [--model M] [--effort E] [--service-tier priority|default|flex | --fast | --standard | --no-fast]
+  stop      [--port 47821] [--thread ID]
 EOF
 }
 
@@ -75,6 +76,8 @@ while [[ $# -gt 0 ]]; do
     --sandbox=*)    SANDBOX="${1#*=}"; shift 1 ;;
     --data-dir)     DATA_DIR="${2:?Missing value for --data-dir}"; shift 2 ;;
     --data-dir=*)   DATA_DIR="${1#*=}"; shift 1 ;;
+    --thread)       THREAD_ID="${2:?Missing value for --thread}"; shift 2 ;;
+    --thread=*)     THREAD_ID="${1#*=}"; : "${THREAD_ID:?Missing value for --thread}"; shift 1 ;;
     --sender)       SENDER="${2:?Missing value for --sender}"; shift 2 ;;
     --sender=*)     SENDER="${1#*=}"; shift 1 ;;
     --fresh)        FRESH="1"; shift 1 ;;
@@ -85,19 +88,49 @@ done
 
 BASE_URL="http://${HOST}:${PORT}"
 
+bridge_request() {
+  python3 - "$BASE_URL/$1" "$2" "$THREAD_ID" <<'PY'
+import json, sys, urllib.error, urllib.request
+url, method, thread_id = sys.argv[1:]
+payload = {"expectedThreadId": thread_id} if thread_id else {}
+data = json.dumps(payload).encode() if method == "POST" else None
+request = urllib.request.Request(url, data=data, method=method, headers={"Content-Type": "application/json"})
+try:
+    with urllib.request.urlopen(request, timeout=70) as response:
+        raw = response.read().decode("utf-8")
+except urllib.error.HTTPError as err:
+    sys.exit(err.read().decode("utf-8", errors="replace") or f"HTTP {err.code}")
+except urllib.error.URLError as err:
+    sys.exit(str(err.reason))
+if method == "GET" and thread_id and json.loads(raw).get("threadId") != thread_id:
+    sys.exit(f"Port does not serve Codex thread {thread_id}.")
+print(raw)
+PY
+}
+
 case "$CMD" in
   start)
-    if curl -sf "$BASE_URL/api/health" >/dev/null 2>&1; then
+    DATA_DIR="${DATA_DIR:-$CWD/.codex-bridge/$NAME}"
+    if OUT="$(curl -sf --max-time 2 "$BASE_URL/api/health" 2>/dev/null)"; then
+      python3 - "$OUT" "$NAME" "$CWD" "$DATA_DIR" "$THREAD_ID" "$FRESH" <<'PY'
+import json, os, sys
+raw, name, cwd, data_dir, thread_id, fresh = sys.argv[1:]
+running = json.loads(raw)
+if fresh == "1" or running.get("instanceName") != name or (
+    running.get("cwd") and os.path.realpath(running["cwd"]) != os.path.realpath(cwd)
+) or (
+    running.get("dataDir") and os.path.realpath(running["dataDir"]) != os.path.realpath(data_dir)
+) or (thread_id and running.get("threadId") != thread_id):
+    sys.exit(f"Port is occupied by {running.get('instanceName')} (thread {running.get('threadId')}).")
+if running.get("status") == "error":
+    sys.exit(running.get("lastError") or "Bridge could not open its bound thread.")
+PY
       echo "Already running at $BASE_URL"
-      curl -s "$BASE_URL/api/health"
-      echo ""
+      printf '%s\n' "$OUT"
       if [[ -n "$MODEL" || -n "$EFFORT" || "$HAS_SERVICE_TIER" == "1" ]]; then
         echo "Note: already running; startup flags (--model/--effort/--fast/--standard/--service-tier) were NOT applied. Use 'codex-bridge.sh config --port $PORT ...' to update live." >&2
       fi
       exit 0
-    fi
-    if [[ -z "$DATA_DIR" ]]; then
-      DATA_DIR="$CWD/.codex-bridge/$NAME"
     fi
     if [[ "$HAS_SERVICE_TIER" == "1" && -z "$SERVICE_TIER" ]]; then
       SERVICE_TIER="default"
@@ -112,6 +145,7 @@ case "$CMD" in
       "CODEX_BRIDGE_DATA_DIR=$DATA_DIR"
       "CODEX_BRIDGE_SANDBOX=$SANDBOX"
       "CODEX_BRIDGE_FRESH=$FRESH"
+      "CODEX_BRIDGE_THREAD_ID=$THREAD_ID"
     )
     if [[ -n "$MODEL" ]]; then ENV_ARGS+=("CODEX_BRIDGE_MODEL=$MODEL"); fi
     if [[ -n "$EFFORT" ]]; then ENV_ARGS+=("CODEX_BRIDGE_EFFORT=$EFFORT"); fi
@@ -122,10 +156,14 @@ case "$CMD" in
     for _ in $(seq 1 40); do
       sleep 0.5
       OUT="$(curl -s "$BASE_URL/api/health" 2>/dev/null || true)"
-      if echo "$OUT" | grep -q '"ok":true'; then
+      if echo "$OUT" | grep -q "\"pid\":$PID," && echo "$OUT" | grep -q '"ok":true'; then
         echo "URL: $BASE_URL"
         echo "$OUT"
         exit 0
+      fi
+      if ! kill -0 "$PID" 2>/dev/null ||
+        { echo "$OUT" | grep -q "\"pid\":$PID," && echo "$OUT" | grep -q '"status":"error"'; }; then
+        break
       fi
     done
     echo "Failed to start codex-bridge (pid=$PID). Log: $LOG_FILE" >&2
@@ -134,8 +172,7 @@ case "$CMD" in
     ;;
 
   status)
-    curl -s "$BASE_URL/api/health"
-    echo ""
+    bridge_request api/health GET
     ;;
 
   send)
@@ -151,12 +188,15 @@ case "$CMD" in
     fi
     python3 -c "$(cat <<'PY'
 import json, sys, urllib.error, urllib.request
-base_url, sender, prompt, read_stdin = sys.argv[1:]
+base_url, sender, prompt, read_stdin, thread_id = sys.argv[1:]
 if read_stdin == "1":
     prompt = sys.stdin.read()
+payload = {"text": prompt, "sender": sender}
+if thread_id:
+    payload["expectedThreadId"] = thread_id
 req = urllib.request.Request(
     base_url + "/api/send",
-    data=json.dumps({"text": prompt, "sender": sender}, ensure_ascii=False).encode("utf-8"),
+    data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
     headers={"Content-Type": "application/json"},
     method="POST",
 )
@@ -168,28 +208,25 @@ except urllib.error.HTTPError as err:
     print(body or f"HTTP {err.code}: {err.reason}", file=sys.stderr)
     sys.exit(1)
 PY
-)" "$BASE_URL" "$SENDER" "$PROMPT" "$READ_STDIN"
+)" "$BASE_URL" "$SENDER" "$PROMPT" "$READ_STDIN" "$THREAD_ID"
     ;;
 
   last)
-    curl -s "$BASE_URL/api/last-message"
-    echo ""
+    bridge_request api/last-message GET
     ;;
 
   interrupt)
-    curl -s -X POST "$BASE_URL/api/interrupt"
-    echo ""
+    bridge_request api/interrupt POST
     ;;
 
   restart)
-    curl -s -X POST "$BASE_URL/api/restart"
-    echo ""
+    bridge_request api/restart POST
     ;;
 
   config)
-    python3 - "$BASE_URL" "$MODEL" "$EFFORT" "$HAS_SERVICE_TIER" "$SERVICE_TIER" <<'PY'
+    python3 - "$BASE_URL" "$MODEL" "$EFFORT" "$HAS_SERVICE_TIER" "$SERVICE_TIER" "$THREAD_ID" <<'PY'
 import json, sys, urllib.error, urllib.request
-base_url, model, effort, has_tier, tier = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5]
+base_url, model, effort, has_tier, tier, thread_id = sys.argv[1:]
 payload = {}
 if model:
     payload["model"] = model
@@ -207,6 +244,8 @@ if not payload:
     try:
         with urllib.request.urlopen(base_url + "/api/health", timeout=15) as resp:
             h = json.loads(resp.read().decode("utf-8"))
+        if thread_id and h.get("threadId") != thread_id:
+            sys.exit(f"Port does not serve Codex thread {thread_id}.")
         print(json.dumps({
             "ok": h.get("ok"),
             "model": h.get("model"),
@@ -217,6 +256,8 @@ if not payload:
         print(err.read().decode("utf-8", errors="replace") or f"HTTP {err.code}", file=sys.stderr)
         sys.exit(1)
     sys.exit(0)
+if thread_id:
+    payload["expectedThreadId"] = thread_id
 req = urllib.request.Request(
     base_url + "/api/config",
     data=json.dumps(payload).encode("utf-8"),
@@ -234,8 +275,7 @@ PY
     ;;
 
   stop)
-    curl -s -X POST "$BASE_URL/api/shutdown"
-    echo ""
+    bridge_request api/shutdown POST
     ;;
 
   *)

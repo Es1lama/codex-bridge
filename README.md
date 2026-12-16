@@ -34,15 +34,17 @@ bridge="$HOME/.agents/skills/codex-bridge/scripts/codex-bridge.sh"
 "$bridge" start --name codex1 --port 47821 --cwd "$PWD"
 ```
 
-打开 [本地监控页](http://127.0.0.1:47821/)，就可以直接发消息和查看 Codex 运行。让 AGY 或 OpenCode 接手时，把会话端口交给它，并让它为发送的消息标明来源：
+每个 Bridge 实例绑定一个 Codex 线程 ID。首次启动时可以加 `--thread <ID>` 接入已有 Codex 会话，也可以让 Bridge 创建一条线程并保存其 ID。手动重启和配置变更都只尝试恢复同一线程。恢复失败时，实例会报错并保留绑定。另开会话时用新的实例名、数据目录和空闲端口。
+
+打开 [本地监控页](http://127.0.0.1:47821/)，就可以直接发消息和查看 Codex 运行。让 AGY 或 OpenCode 接手时，把端口和 `status` 返回的 `threadId` 一起交给它，并让它为发送的消息标明来源：
 
 ```bash
-"$bridge" send --port 47821 --sender "AGY" - < prompt.txt
 "$bridge" status --port 47821
-"$bridge" last --port 47821
+"$bridge" send --port 47821 --thread "$THREAD_ID" --sender "AGY" - < prompt.txt
+"$bridge" last --port 47821 --thread "$THREAD_ID"
 ```
 
-`status` 显示线程和运行状态，`last` 显示最近一轮的回复及状态。需要完整记录时，可以读网页，或通过本机 `/api/state` 读取会话、通过 `/api/events` 订阅实时事件。要开多个会话，使用不同的 `--name` 和 `--port`。用 `"$bridge" stop --port 47821` 关闭服务，之后可以用相同的项目目录和实例名启动并恢复线程。
+`status` 显示线程和运行状态，`last` 显示最近一轮的回复及状态。传入 `--thread` 时，如果端口对应的线程不同，命令会报错。需要完整记录时，可以读网页，或通过本机 `/api/state` 读取会话、通过 `/api/events` 订阅实时事件。用 `"$bridge" stop --port 47821` 关闭服务，之后可以用相同的项目目录和实例名启动并恢复线程。
 
 ## 其他功能
 

@@ -48,10 +48,11 @@ function normalizeServiceTier(v) {
   return s;
 }
 
-const DATA_DIR = path.resolve(
+const requestedDataDir = path.resolve(
   process.env.CODEX_BRIDGE_DATA_DIR || path.join(WORKDIR, ".codex-bridge", INSTANCE_NAME)
 );
-fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(requestedDataDir, { recursive: true });
+const DATA_DIR = fs.realpathSync(requestedDataDir);
 
 const STATE_FILE = path.join(DATA_DIR, "state.json");
 const TURNS_FILE = path.join(DATA_DIR, "turns.json");
@@ -59,20 +60,35 @@ const EVENTS_FILE = path.join(DATA_DIR, "events.jsonl");
 const HTML_FILE = path.join(__dirname, "index.html");
 
 const IS_FRESH = process.env.CODEX_BRIDGE_FRESH === "1" || process.env.CODEX1_FRESH === "1";
+const REQUESTED_THREAD_ID = process.env.CODEX_BRIDGE_THREAD_ID?.trim() || null;
 
 function loadSavedState() {
+  let raw;
   try {
-    if (fs.existsSync(STATE_FILE)) {
-      const parsed = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
-      if (parsed && typeof parsed === "object") return parsed;
-    }
-  } catch {
-    // ignore corrupt state file
+    raw = fs.readFileSync(STATE_FILE, "utf8");
+  } catch (err) {
+    if (err.code === "ENOENT") return null;
+    throw err;
   }
-  return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.threadId === "string" && parsed.threadId.trim()) return parsed;
+  } catch {
+    // Fail closed when the existing binding is unreadable.
+  }
+  throw new Error(`Cannot read the saved Codex thread from ${STATE_FILE}. Restore the saved binding before starting this instance.`);
 }
 
-const SAVED_STATE = IS_FRESH ? null : loadSavedState();
+const SAVED_STATE = loadSavedState();
+if (IS_FRESH && (SAVED_STATE || REQUESTED_THREAD_ID)) {
+  throw new Error("--fresh requires an unbound instance directory and cannot be combined with --thread.");
+}
+if (REQUESTED_THREAD_ID && SAVED_STATE && REQUESTED_THREAD_ID !== SAVED_STATE.threadId) {
+  throw new Error(`Instance is bound to Codex thread ${SAVED_STATE.threadId}, requested ${REQUESTED_THREAD_ID}.`);
+}
+if (!REQUESTED_THREAD_ID && !SAVED_STATE && fs.existsSync(TURNS_FILE)) {
+  throw new Error("This instance has a transcript but no saved thread. Start it with the original --thread ID.");
+}
 const ENV_MODEL = process.env.CODEX_BRIDGE_MODEL || process.env.CODEX1_MODEL;
 const ENV_EFFORT = process.env.CODEX_BRIDGE_EFFORT || process.env.CODEX1_EFFORT;
 const HAS_ENV_SERVICE_TIER =
@@ -179,7 +195,7 @@ const state = {
   cwd: WORKDIR,
   startedAt: new Date().toISOString(),
   status: "starting", // starting | ready | running | error | exited
-  threadId: null,
+  threadId: SAVED_STATE?.threadId ?? REQUESTED_THREAD_ID,
   activeTurnId: null,
   childPid: null,
   cliVersion: null,
@@ -205,14 +221,20 @@ function appendEventLog(entry) {
   }
 }
 
-function saveThreadState() {
+function saveThreadState(threadId = state.threadId) {
+  if (!threadId) return;
+  const saved = loadSavedState();
+  if (saved && saved.threadId !== threadId) {
+    throw new Error(`Instance directory is already bound to Codex thread ${saved.threadId}.`);
+  }
+  const temp = path.join(DATA_DIR, `.state-${crypto.randomUUID()}.tmp`);
   try {
     fs.writeFileSync(
-      STATE_FILE,
+      temp,
       JSON.stringify(
         {
           instanceName: state.instanceName,
-          threadId: state.threadId,
+          threadId,
           model: state.model,
           effort: state.effort,
           serviceTier: state.serviceTier,
@@ -222,19 +244,13 @@ function saveThreadState() {
         null,
         2
       ),
-      "utf8"
+      { encoding: "utf8", mode: 0o600, flag: "wx" }
     );
-  } catch (err) {
-    console.error("[state save error]", err.message);
+    if (saved) fs.renameSync(temp, STATE_FILE);
+    else fs.linkSync(temp, STATE_FILE); // Claim the first binding without replacing a concurrent claim.
+  } finally {
+    fs.rmSync(temp, { force: true });
   }
-}
-
-function loadSavedThreadId() {
-  const parsed = loadSavedState();
-  if (parsed && typeof parsed.threadId === "string" && parsed.threadId.length > 0) {
-    return parsed.threadId;
-  }
-  return null;
 }
 
 function pushRawEvent(kind, payload) {
@@ -519,19 +535,14 @@ function sendRpcNotification(method, params) {
 }
 
 function handleServerNotification(method, params) {
+  const sourceThreadId = params?.threadId ?? params?.thread?.id;
+  if (sourceThreadId && sourceThreadId !== state.threadId) return;
   pushRawEvent("rpc_notification", { method, params });
+  if (state.status === "error") return;
 
   switch (method) {
-    case "thread/started": {
-      if (params?.thread?.id) {
-        state.threadId = params.thread.id;
-        saveThreadState();
-        broadcastStatus();
-      }
-      break;
-    }
-
     case "thread/status/changed": {
+      if (!["ready", "running"].includes(state.status)) break;
       const st = params?.status?.type || params?.status;
       if (st === "active" || st === "running") {
         state.status = "running";
@@ -543,14 +554,17 @@ function handleServerNotification(method, params) {
     }
 
     case "thread/settings/updated": {
-      if (params?.threadId && state.threadId && params.threadId !== state.threadId) break;
       const s = params?.threadSettings || params?.settings || params;
       if (typeof s?.model === "string" && s.model) state.model = s.model;
       if (typeof s?.effort === "string" && s.effort) state.effort = s.effort;
       if (s && Object.prototype.hasOwnProperty.call(s, "serviceTier")) {
         state.serviceTier = normalizeServiceTier(s.serviceTier);
       }
-      saveThreadState();
+      try {
+        saveThreadState();
+      } catch (err) {
+        console.error("[state save error]", err.message);
+      }
       broadcastStatus();
       break;
     }
@@ -812,6 +826,9 @@ async function restartCodexAppServer(reason = "manual restart") {
   })();
   try {
     await reloadInFlight;
+  } catch (err) {
+    reportStartupError(err);
+    throw err;
   } finally {
     reloadInFlight = null;
   }
@@ -956,7 +973,7 @@ async function startCodexAppServer() {
   }
 
   // 2. Resume or start persistent thread pinned to the CURRENT active modelProvider
-  const savedThreadId = state.threadId || (IS_FRESH ? null : loadSavedThreadId());
+  const pinnedThreadId = state.threadId;
   const threadOptions = {
     cwd: WORKDIR,
     model: state.model,
@@ -971,37 +988,41 @@ async function startCodexAppServer() {
     },
   };
   let settings;
-  if (savedThreadId) {
+  if (pinnedThreadId) {
     try {
       settings = await sendRpcRequest("thread/resume", {
         ...threadOptions,
-        threadId: savedThreadId,
+        threadId: pinnedThreadId,
         excludeTurns: true,
       });
-      pushRawEvent("lifecycle", {
-        action: "thread_resumed",
-        threadId: settings?.thread?.id || savedThreadId,
-        model: settings?.model || state.model,
-        modelProvider: settings?.modelProvider || state.modelProvider,
-        reasoningEffort: settings?.reasoningEffort || state.effort,
-        serviceTier: settings?.serviceTier,
-      });
+      if (settings?.thread?.id !== pinnedThreadId) {
+        throw new Error(`Codex returned thread ${settings?.thread?.id ?? "(missing ID)"}`);
+      }
     } catch (err) {
-      pushRawEvent("lifecycle", { action: "thread_resume_failed", savedThreadId, error: err.message });
+      pushRawEvent("lifecycle", { action: "thread_resume_failed", threadId: pinnedThreadId, error: err.message });
+      throw new Error(`Could not resume pinned Codex thread ${pinnedThreadId}: ${err.message}`);
     }
-  }
-
-  if (!settings) {
+  } else {
     settings = await sendRpcRequest("thread/start", threadOptions);
-    pushRawEvent("lifecycle", { action: "thread_started", thread: settings?.thread, serviceTier: settings?.serviceTier });
+    if (typeof settings?.thread?.id !== "string" || !settings.thread.id.trim()) {
+      throw new Error("Codex did not return a thread ID.");
+    }
   }
 
   state.model = settings?.model || settings?.thread?.model || state.model;
   state.effort = settings?.reasoningEffort || settings?.thread?.reasoningEffort || state.effort;
   state.modelProvider = settings?.modelProvider || settings?.thread?.modelProvider || state.modelProvider;
   if (settings?.serviceTier !== undefined) state.serviceTier = normalizeServiceTier(settings.serviceTier);
-  state.threadId = settings?.thread?.id || state.threadId;
-  saveThreadState();
+  saveThreadState(settings.thread.id);
+  state.threadId = settings.thread.id;
+  pushRawEvent("lifecycle", {
+    action: pinnedThreadId ? "thread_resumed" : "thread_started",
+    threadId: state.threadId,
+    model: state.model,
+    modelProvider: state.modelProvider,
+    reasoningEffort: state.effort,
+    serviceTier: state.serviceTier,
+  });
 
   // Set thread name to codex1 (best effort)
   if (state.threadId) {
@@ -1221,8 +1242,11 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       ok: state.status === "ready" || state.status === "running",
       instanceName: state.instanceName,
+      cwd: state.cwd,
+      dataDir: DATA_DIR,
       status: state.status,
       threadId: state.threadId,
+      lastError: state.lastError,
       activeTurnId: state.activeTurnId,
       cliVersion: state.cliVersion,
       model: state.model,
@@ -1248,6 +1272,9 @@ const server = http.createServer(async (req, res) => {
   if (req.method === "POST" && pathname === "/api/config") {
     try {
       const body = await readJsonBody(req);
+      if (!matchesTarget(body)) {
+        return sendJson(res, 409, { ok: false, error: "Thread or turn changed" });
+      }
       let nextModel = state.model;
       let nextEffort = state.effort;
       let nextServiceTier = state.serviceTier;
@@ -1409,6 +1436,13 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === "POST" && pathname === "/api/shutdown") {
+    try {
+      if (!matchesTarget(await readJsonBody(req))) {
+        return sendJson(res, 409, { ok: false, error: "Thread or turn changed" });
+      }
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
     sendJson(res, 200, { ok: true, instanceName: state.instanceName, pid: process.pid });
     setTimeout(() => shutdownGracefully("SIGTERM"), 50);
     return;
@@ -1465,17 +1499,25 @@ setInterval(() => {
   }
 }, 15000);
 
+function reportStartupError(err) {
+  state.status = "error";
+  state.lastError = err.message;
+  pushRawEvent("lifecycle", { action: "startup_error", error: err.message });
+  broadcastStatus();
+  console.error("[codex1-monitor] Startup failed:", err.message);
+}
+
 server.listen(PORT, HOST, () => {
   console.log(`[codex1-monitor] UI & API listening at http://${HOST}:${PORT}`);
+  try {
+    if (REQUESTED_THREAD_ID && !SAVED_STATE) saveThreadState();
+  } catch (err) {
+    reportStartupError(err);
+    return;
+  }
   finalizeStaleRunningTurns("Recovered stale running turn on monitor startup");
   setupCodexConfigWatcher();
-  startCodexAppServer().catch((err) => {
-    state.status = "error";
-    state.lastError = err.message;
-    pushRawEvent("lifecycle", { action: "startup_error", error: err.message });
-    broadcastStatus();
-    console.error("[codex1-monitor] Startup failed:", err);
-  });
+  startCodexAppServer().catch(reportStartupError);
 });
 
 function shutdownGracefully(sig) {
