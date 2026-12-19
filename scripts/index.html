@@ -3072,6 +3072,8 @@
             const fresh = tpl.content.firstElementChild;
             fresh.dataset.sig = sig;
             bindDetailsListeners(fresh);
+            // Keep the insertion cursor attached when a live turn changes.
+            if (cursor === node) cursor = fresh;
             slicesWrap.replaceChild(fresh, node);
             node = fresh;
           }

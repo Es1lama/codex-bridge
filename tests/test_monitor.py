@@ -98,6 +98,26 @@ class MonitorTest(binding.BridgeFixture):
         self.assertLess(page.locator("#directInput").bounding_box()["height"], 220)
         self.assertFalse(self.errors, self.errors)
 
+    def test_live_reply_replaces_existing_turn_and_keeps_links(self):
+        page = self.page
+        page.goto(self.url)
+        page.wait_for_selector(".reply-file")
+        page.evaluate("""() => {
+            const turn = appState.turns[0];
+            const item = turn.items[0];
+            turn.status = item.status = "running";
+            item.text = "正在编写";
+            renderTimeline();
+            item.text = "已完成 [新报告](<outputs/报告 (2).html>)";
+            patchItemInPlace(item);
+            turn.status = item.status = "completed";
+            renderTimeline();
+        }""")
+        self.assertEqual(page.locator(".turn").count(), 1)
+        self.assertEqual(page.locator(".reply-file").inner_text(), "新报告")
+        self.assertEqual(page.locator(".turn-status").inner_text(), "已完成")
+        self.assertFalse(self.errors, self.errors)
+
     def test_phone(self):
         page = self.page
         page.set_viewport_size({"width":375,"height":700})
