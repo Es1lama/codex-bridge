@@ -18,6 +18,8 @@ TABLE = """| 工作 | 状态 |
 def load_fixture(route):
     if route.request.url == PAGE:
         route.fulfill(path=ROOT / "index.html")
+    elif route.request.url.startswith(PAGE + "vendor/bridge/"):
+        route.fulfill(path=ROOT / route.request.url[len(PAGE):])
     else:
         route.abort()
 

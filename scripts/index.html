@@ -2,26 +2,14 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>codex1 · Live Monitor (gpt-6.3-astra ultra)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <title>Codex Bridge</title>
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/vendor/katex/katex.min.css" />
   <script src="/vendor/katex/katex.min.js"></script>
+  <script src="/vendor/bridge/links.js"></script>
   <style>
     :root {
-      --bg: #0d1117;
-      --surface: #161b22;
-      --surface-2: #1c222b;
-      --border: #30363d;
-      --text: #e6edf3;
-      --muted: #8b949e;
-      --accent: #58a6ff;
-      --green: #3fb950;
-      --yellow: #d29922;
-      --red: #f85149;
-      --purple: #bc8cff;
-      --cyan: #39c5cf;
-      --nav-width: 268px;
-      --raw-width: 390px;
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
     }
@@ -40,41 +28,10 @@
       overflow-x: clip;
     }
 
-    /* Sticky Top Header */
-    header {
-      position: sticky;
-      top: 0;
-      z-index: 30;
-      background: rgba(22, 27, 34, 0.96);
-      backdrop-filter: blur(8px);
-      border-bottom: 1px solid var(--border);
-      padding: 8px 14px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px 12px;
-      flex-wrap: wrap;
-    }
-    @media (max-width: 760px) {
-      header {
-        position: static;
-      }
-    }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      flex-wrap: wrap;
-    }
-    .logo {
-      font-weight: 700;
-      font-size: 15px;
-      letter-spacing: 0.3px;
-      display: flex;
-      align-items: center;
-      gap: 7px;
-      margin-right: 2px;
-    }
+    .dot.ready { background: var(--green); }
+    .dot.running { background: var(--accent); }
+    .dot.starting { background: var(--yellow); }
+    .dot.error, .dot.exited { background: var(--red); }
     .dot {
       width: 9px;
       height: 9px;
@@ -82,20 +39,6 @@
       background: var(--muted);
       display: inline-block;
     }
-    .dot.ready { background: var(--green); }
-    .dot.running {
-      background: var(--accent);
-      box-shadow: 0 0 0 0 rgba(88,166,255,0.7);
-      animation: pulse 1.4s infinite;
-    }
-    .dot.starting { background: var(--yellow); animation: pulse 1.4s infinite; }
-    .dot.error, .dot.exited { background: var(--red); }
-    @keyframes pulse {
-      0% { box-shadow: 0 0 0 0 rgba(88,166,255,0.7); }
-      70% { box-shadow: 0 0 0 7px rgba(88,166,255,0); }
-      100% { box-shadow: 0 0 0 0 rgba(88,166,255,0); }
-    }
-
     .pill {
       font-size: 11.5px;
       padding: 2px 7px;
@@ -106,11 +49,11 @@
       font-family: var(--font-mono);
       white-space: nowrap;
     }
-    .pill.model { color: var(--purple); border-color: rgba(188,140,255,0.35); }
-    .pill.effort { color: var(--cyan); border-color: rgba(57,197,207,0.35); }
-    .pill.tier { color: var(--yellow); border-color: rgba(210,153,34,0.45); background: rgba(210,153,34,0.12); }
-    .pill.sse-ok { color: var(--green); border-color: rgba(63,185,80,0.35); }
-    .pill.sse-bad { color: var(--red); border-color: rgba(248,81,73,0.35); }
+    .pill.model { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 35%, transparent); }
+    .pill.effort { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 35%, transparent); }
+    .pill.tier { color: var(--yellow); border-color: color-mix(in srgb, var(--yellow) 45%, transparent); background: color-mix(in srgb, var(--yellow) 12%, transparent); }
+    .pill.sse-ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, transparent); }
+    .pill.sse-bad { color: var(--red); border-color: color-mix(in srgb, var(--red) 35%, transparent); }
 
     /* Web UI Model / Effort / Fast Switcher (desktop only; phone keeps readonly pills) */
     .cfg-picker {
@@ -136,8 +79,8 @@
       outline: none;
       max-width: 220px;
     }
-    select.pill-select.model { color: var(--purple); border-color: rgba(188,140,255,0.42); }
-    select.pill-select.effort { color: var(--cyan); border-color: rgba(57,197,207,0.42); }
+    select.pill-select.model { color: var(--purple); border-color: color-mix(in srgb, var(--purple) 42%, transparent); }
+    select.pill-select.effort { color: var(--cyan); border-color: color-mix(in srgb, var(--cyan) 42%, transparent); }
     select.pill-select:hover, select.pill-select:focus { border-color: var(--accent); }
     select.pill-select:disabled { opacity: 0.6; cursor: wait; }
     button.pill-toggle {
@@ -152,8 +95,8 @@
     }
     button.pill-toggle.fast-on {
       color: var(--yellow);
-      border-color: rgba(210,153,34,0.65);
-      background: rgba(210,153,34,0.16);
+      border-color: color-mix(in srgb, var(--yellow) 65%, transparent);
+      background: color-mix(in srgb, var(--yellow) 16%, transparent);
       font-weight: 600;
     }
     button.pill-toggle:disabled { opacity: 0.55; cursor: wait; }
@@ -176,14 +119,14 @@
       white-space: nowrap;
     }
     button:hover { border-color: var(--accent); color: var(--accent); }
-    button.active { border-color: var(--accent); background: rgba(88,166,255,0.14); color: var(--accent); }
-    button.danger { border-color: rgba(248,81,73,0.5); color: var(--red); }
-    button.danger:hover { background: rgba(248,81,73,0.12); }
+    button.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+    button.danger { border-color: color-mix(in srgb, var(--red) 50%, transparent); color: var(--red); }
+    button.danger:hover { background: color-mix(in srgb, var(--red) 12%, transparent); }
     button.mini-btn {
       padding: 2px 7px;
       font-size: 11px;
       border-radius: 5px;
-      background: rgba(255,255,255,0.04);
+      background: color-mix(in srgb, var(--surface-2) 4%, transparent);
       color: var(--muted);
     }
     button.mini-btn:hover { color: var(--text); border-color: var(--accent); }
@@ -192,38 +135,20 @@
     .main-pane {
       width: 100%;
       min-height: calc(100vh - 52px);
-      transition: padding-left 0.15s ease, padding-right 0.15s ease;
     }
-    @media (min-width: 1060px) {
-      body.nav-open .main-pane {
-        padding-left: var(--nav-width);
-      }
-      body.nav-open .composer {
-        padding-left: calc(var(--nav-width) + 16px);
-      }
-    }
-    @media (min-width: 1280px) {
-      body.raw-open .main-pane {
-        padding-right: var(--raw-width);
-      }
-      body.raw-open .composer {
-        padding-right: calc(var(--raw-width) + 16px);
-      }
-    }
-
     /* Left User-Message Boundary Jump Sidebar */
     .nav-pane {
       position: fixed;
-      top: 52px;
+      top: var(--header);
       left: 0;
       bottom: 0;
       width: min(var(--nav-width), 88vw);
       border-right: 1px solid var(--border);
-      background: #0b0f15;
+      background: var(--surface);
       display: flex;
       flex-direction: column;
       z-index: 26;
-      box-shadow: 8px 0 24px rgba(0, 0, 0, 0.42);
+
     }
     .nav-pane.hidden { display: none; }
     .nav-header {
@@ -233,7 +158,7 @@
       flex-direction: column;
       gap: 7px;
       flex-shrink: 0;
-      background: rgba(22, 27, 34, 0.92);
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
     }
     .nav-header-top {
       display: flex;
@@ -270,8 +195,8 @@
     }
     .nav-chip-btn.active {
       color: var(--accent);
-      border-color: rgba(88, 166, 255, 0.55);
-      background: rgba(88, 166, 255, 0.14);
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
       font-weight: 600;
     }
     .nav-hint {
@@ -295,35 +220,35 @@
       display: block;
       width: 100%;
       text-align: left;
-      border: 1px solid #21262d;
+      border: 1px solid var(--border);
       border-left: 3px solid transparent;
       border-radius: 7px;
       padding: 7px 9px;
       margin-bottom: 6px;
-      background: #121720;
+      background: var(--surface);
       color: var(--text);
       cursor: pointer;
       white-space: normal;
       transition: border-color 0.12s ease, background 0.12s ease;
     }
     .nav-item:hover {
-      border-color: rgba(88, 166, 255, 0.5);
-      background: #161d28;
+      border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+      background: var(--surface-2);
       color: var(--text);
     }
     .nav-item.active {
-      border-color: rgba(88, 166, 255, 0.55);
+      border-color: color-mix(in srgb, var(--accent) 55%, transparent);
       border-left-color: var(--accent);
-      background: rgba(88, 166, 255, 0.11);
+      background: color-mix(in srgb, var(--accent) 11%, transparent);
       color: var(--text);
     }
     .nav-item.is-steer {
-      border-left-color: rgba(210, 153, 34, 0.55);
+      border-left-color: color-mix(in srgb, var(--yellow) 55%, transparent);
     }
     .nav-item.is-steer.active {
-      border-color: rgba(210, 153, 34, 0.7);
+      border-color: color-mix(in srgb, var(--yellow) 70%, transparent);
       border-left-color: var(--yellow);
-      background: rgba(210, 153, 34, 0.12);
+      background: color-mix(in srgb, var(--yellow) 12%, transparent);
     }
     .nav-item-meta {
       display: flex;
@@ -341,20 +266,20 @@
       font-weight: 600;
       font-size: 10px;
     }
-    .nav-tag.mine { background: rgba(88, 166, 255, 0.16); color: var(--accent); }
-    .nav-tag.steer { background: rgba(210, 153, 34, 0.18); color: var(--yellow); }
-    .nav-tag.agent { background: rgba(139, 148, 158, 0.16); color: var(--muted); }
+    .nav-tag.mine { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+    .nav-tag.steer { background: color-mix(in srgb, var(--yellow) 18%, transparent); color: var(--yellow); }
+    .nav-tag.agent { background: color-mix(in srgb, var(--muted) 16%, transparent); color: var(--muted); }
     .nav-page-pill {
       padding: 0 5px;
       border-radius: 4px;
-      border: 1px solid #2b313a;
-      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      background: color-mix(in srgb, var(--surface-2) 3%, transparent);
       color: var(--cyan);
     }
     .nav-item-preview {
       font-size: 12px;
       line-height: 1.45;
-      color: #d0d7de;
+      color: var(--text);
       display: -webkit-box;
       -webkit-line-clamp: 2;
       -webkit-box-orient: vertical;
@@ -389,23 +314,23 @@
     .assistant-foot {
       margin-top: 10px;
       padding-top: 8px;
-      border-top: 1px dashed rgba(63, 185, 80, 0.2);
+      border-top: 1px dashed color-mix(in srgb, var(--green) 20%, transparent);
       display: flex;
       justify-content: flex-end;
     }
     button.copy-reply-btn {
-      color: #c9d1d9;
-      border-color: rgba(88, 166, 255, 0.32);
-      background: rgba(88, 166, 255, 0.08);
+      color: var(--text);
+      border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
     }
     button.copy-reply-btn:hover {
-      color: #ffffff;
+      color: var(--text);
       border-color: var(--accent);
-      background: rgba(88, 166, 255, 0.22);
+      background: color-mix(in srgb, var(--accent) 22%, transparent);
     }
     @keyframes jumpFlash {
-      0% { box-shadow: 0 0 0 2px var(--accent), 0 0 22px rgba(88, 166, 255, 0.55); }
-      100% { box-shadow: 0 0 0 0 rgba(88, 166, 255, 0); }
+      0% { box-shadow: 0 0 0 2px var(--accent), 0 0 22px color-mix(in srgb, var(--accent) 55%, transparent); }
+      100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 0%, transparent); }
     }
     .jump-flash {
       animation: jumpFlash 1.4s ease-out;
@@ -415,7 +340,7 @@
     .pager-bar {
       border: 1px solid var(--border);
       border-radius: 9px;
-      background: rgba(22, 27, 34, 0.92);
+      background: color-mix(in srgb, var(--surface) 92%, transparent);
       padding: 9px 13px;
       margin-bottom: 14px;
       display: flex;
@@ -452,7 +377,7 @@
       width: 74px;
       height: 6px;
       border-radius: 999px;
-      background: #21262d;
+      background: var(--border);
       overflow: clip;
       display: inline-block;
     }
@@ -477,12 +402,12 @@
     }
     .page-pill-btn.active {
       border-color: var(--accent);
-      background: rgba(88, 166, 255, 0.18);
+      background: color-mix(in srgb, var(--accent) 18%, transparent);
       color: var(--accent);
       font-weight: 600;
     }
     .page-pill-btn.live-alert {
-      border-color: rgba(63, 185, 80, 0.65);
+      border-color: color-mix(in srgb, var(--green) 65%, transparent);
       color: var(--green);
     }
 
@@ -496,8 +421,8 @@
       padding: 7px 11px;
       margin-bottom: 11px;
       border-radius: 7px;
-      border: 1px solid rgba(188, 140, 255, 0.28);
-      background: rgba(188, 140, 255, 0.06);
+      border: 1px solid color-mix(in srgb, var(--purple) 28%, transparent);
+      background: color-mix(in srgb, var(--purple) 6%, transparent);
       font-size: 12px;
     }
     .subagent-overview-left {
@@ -517,8 +442,8 @@
       font-size: 11px;
       font-family: var(--font-mono);
       border-radius: 999px;
-      border: 1px solid rgba(188, 140, 255, 0.35);
-      background: rgba(22, 27, 34, 0.85);
+      border: 1px solid color-mix(in srgb, var(--purple) 35%, transparent);
+      background: color-mix(in srgb, var(--surface) 85%, transparent);
       color: var(--text);
       cursor: pointer;
     }
@@ -526,22 +451,22 @@
       border-color: var(--purple);
       color: var(--purple);
     }
-    .subagent-jump-pill.st-completed { border-color: rgba(63, 185, 80, 0.42); color: #aff5b4; }
-    .subagent-jump-pill.st-running { border-color: rgba(88, 166, 255, 0.6); color: var(--accent); }
-    .subagent-jump-pill.st-interrupted, .subagent-jump-pill.st-failed { border-color: rgba(210, 153, 34, 0.5); color: var(--yellow); }
+    .subagent-jump-pill.st-completed { border-color: color-mix(in srgb, var(--green) 42%, transparent); color: var(--green); }
+    .subagent-jump-pill.st-running { border-color: color-mix(in srgb, var(--accent) 60%, transparent); color: var(--accent); }
+    .subagent-jump-pill.st-interrupted, .subagent-jump-pill.st-failed { border-color: color-mix(in srgb, var(--yellow) 50%, transparent); color: var(--yellow); }
 
     .subagent-card {
-      border: 1px solid rgba(188, 140, 255, 0.32);
+      border: 1px solid color-mix(in srgb, var(--purple) 32%, transparent);
       border-left: 3px solid var(--purple);
       border-radius: 8px;
-      background: #121722;
+      background: var(--surface);
       padding: 11px 13px;
       margin-bottom: 10px;
       scroll-margin-top: 72px;
     }
     .subagent-card.st-running {
       border-left-color: var(--accent);
-      border-color: rgba(88, 166, 255, 0.42);
+      border-color: color-mix(in srgb, var(--accent) 42%, transparent);
     }
     .subagent-card.st-interrupted, .subagent-card.st-failed {
       border-left-color: var(--yellow);
@@ -562,7 +487,7 @@
       min-width: 0;
     }
     .badge.subagent {
-      background: rgba(188, 140, 255, 0.18);
+      background: color-mix(in srgb, var(--purple) 18%, transparent);
       color: var(--purple);
       font-weight: 600;
     }
@@ -570,7 +495,7 @@
       font-family: var(--font-mono);
       font-size: 12.5px;
       font-weight: 700;
-      color: #f0f6fc;
+      color: var(--text);
     }
     .subagent-path {
       font-family: var(--font-mono);
@@ -582,9 +507,9 @@
       font-size: 10.5px;
       padding: 1px 6px;
       border-radius: 999px;
-      border: 1px solid rgba(57, 197, 207, 0.3);
+      border: 1px solid color-mix(in srgb, var(--cyan) 30%, transparent);
       color: var(--cyan);
-      background: rgba(57, 197, 207, 0.08);
+      background: color-mix(in srgb, var(--cyan) 8%, transparent);
     }
     .subagent-head-right {
       display: flex;
@@ -599,8 +524,8 @@
       font-family: var(--font-mono);
       font-size: 11.5px;
       color: var(--accent);
-      background: rgba(88, 166, 255, 0.08);
-      border: 1px solid rgba(88, 166, 255, 0.25);
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
       border-radius: 6px;
       padding: 6px 9px;
       margin-bottom: 8px;
@@ -609,8 +534,8 @@
       white-space: nowrap;
     }
     .subagent-conclusion {
-      border: 1px solid rgba(63, 185, 80, 0.28);
-      background: #0e151d;
+      border: 1px solid color-mix(in srgb, var(--green) 28%, transparent);
+      background: var(--surface);
       border-radius: 7px;
       padding: 10px 12px;
       margin-bottom: 8px;
@@ -626,9 +551,9 @@
       gap: 8px;
     }
     details.subagent-steps {
-      border: 1px solid #262c36;
+      border: 1px solid var(--border);
       border-radius: 7px;
-      background: rgba(13, 17, 23, 0.65);
+      background: color-mix(in srgb, var(--bg) 65%, transparent);
     }
     details.subagent-steps > summary {
       list-style: none;
@@ -646,7 +571,7 @@
     details.subagent-steps > summary::-webkit-details-marker { display: none; }
     details.subagent-steps > summary:hover { color: var(--text); }
     .subagent-steps-body {
-      border-top: 1px solid #21262d;
+      border-top: 1px solid var(--border);
       padding: 9px 10px 3px;
     }
     .subagent-chip {
@@ -657,8 +582,8 @@
       padding: 5px 10px;
       margin-bottom: 8px;
       border-radius: 6px;
-      border: 1px dashed rgba(188, 140, 255, 0.26);
-      background: rgba(188, 140, 255, 0.04);
+      border: 1px dashed color-mix(in srgb, var(--purple) 26%, transparent);
+      background: color-mix(in srgb, var(--purple) 4%, transparent);
       font-size: 11.5px;
       font-family: var(--font-mono);
       color: var(--muted);
@@ -683,16 +608,16 @@
     /* Right Raw Event Drawer */
     .raw-pane {
       position: fixed;
-      top: 52px;
+      top: var(--header);
       right: 0;
       bottom: 0;
       width: min(var(--raw-width), 92vw);
       border-left: 1px solid var(--border);
-      background: #0b0f14;
+      background: var(--surface);
       display: flex;
       flex-direction: column;
       z-index: 25;
-      box-shadow: -8px 0 24px rgba(0, 0, 0, 0.45);
+
     }
     .raw-pane.hidden { display: none; }
     .raw-header {
@@ -714,10 +639,10 @@
       font-size: 11px;
     }
     .raw-item {
-      border: 1px solid #21262d;
+      border: 1px solid var(--border);
       border-radius: 6px;
       padding: 6px 8px;
-      background: #11161d;
+      background: var(--surface);
       margin-bottom: 6px;
     }
     .raw-item-head {
@@ -734,7 +659,7 @@
       word-break: break-all;
       max-height: 150px;
       overflow-y: auto;
-      color: #c9d1d9;
+      color: var(--text);
     }
 
     /* Turn Cards — pure block layout, NO overflow:hidden scroll traps */
@@ -753,7 +678,7 @@
       gap: 8px;
       font-size: 12px;
       color: var(--muted);
-      border-bottom: 1px solid #21262d;
+      border-bottom: 1px solid var(--border);
       padding-bottom: 8px;
       margin-bottom: 12px;
       flex-wrap: wrap;
@@ -766,36 +691,33 @@
       background: var(--surface-2);
       border: 1px solid var(--border);
     }
-    .turn-status.running, .turn-status.sending { color: var(--accent); border-color: rgba(88,166,255,0.45); }
-    .turn-status.completed { color: var(--green); border-color: rgba(63,185,80,0.45); }
-    .turn-status.failed, .turn-status.interrupted { color: var(--red); border-color: rgba(248,81,73,0.45); }
+    .turn-status.running, .turn-status.sending { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+    .turn-status.completed { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, transparent); }
+    .turn-status.failed, .turn-status.interrupted { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, transparent); }
 
     .prompt-box {
-      background: rgba(88,166,255,0.08);
-      border: 1px solid rgba(88,166,255,0.3);
+      background: color-mix(in srgb, var(--accent) 8%, transparent);
+      border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
       border-radius: 8px;
       padding: 12px 14px;
       margin-bottom: 12px;
     }
     .prompt-box.steer-box {
-      background: rgba(210,153,34,0.10);
-      border-color: rgba(210,153,34,0.45);
+      background: color-mix(in srgb, var(--yellow) 10%, transparent);
+      border-color: color-mix(in srgb, var(--yellow) 45%, transparent);
       margin: 12px 0;
     }
     .prompt-box.steer-box .prompt-label {
       color: var(--yellow);
     }
     .assistant-box.interrupted-box {
-      border-color: rgba(210,153,34,0.4);
+      border-color: color-mix(in srgb, var(--yellow) 40%, transparent);
       opacity: 0.92;
     }
     .assistant-box.interrupted-box .assistant-label {
       color: var(--yellow);
     }
-    .composer button.send-btn.steer-mode {
-      background: var(--yellow);
-      color: #090d12;
-    }
+
     .prompt-label {
       font-size: 11.5px;
       font-weight: 600;
@@ -858,11 +780,11 @@
       border-radius: 4px;
       flex-shrink: 0;
     }
-    .badge.reasoning { background: rgba(188,140,255,0.16); color: var(--purple); }
-    .badge.cmd { background: rgba(210,153,34,0.16); color: var(--yellow); }
-    .badge.file { background: rgba(63,185,80,0.16); color: var(--green); }
-    .badge.tool { background: rgba(57,197,207,0.16); color: var(--cyan); }
-    .badge.search { background: rgba(88,166,255,0.16); color: var(--accent); }
+    .badge.reasoning { background: color-mix(in srgb, var(--purple) 16%, transparent); color: var(--purple); }
+    .badge.cmd { background: color-mix(in srgb, var(--yellow) 16%, transparent); color: var(--yellow); }
+    .badge.file { background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
+    .badge.tool { background: color-mix(in srgb, var(--cyan) 16%, transparent); color: var(--cyan); }
+    .badge.search { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
     .card-title {
       font-family: var(--font-mono);
       font-size: 12px;
@@ -878,9 +800,9 @@
       flex-shrink: 0;
     }
     .card-body {
-      border-top: 1px solid #262c36;
+      border-top: 1px solid var(--border);
       padding: 10px 12px;
-      background: #10141b;
+      background: var(--surface-2);
       border-bottom-left-radius: 8px;
       border-bottom-right-radius: 8px;
     }
@@ -893,18 +815,18 @@
       overflow-wrap: anywhere;
       word-break: break-word;
       overflow: visible;
-      color: #d0d7de;
+      color: var(--text);
     }
     .reasoning-body {
       font-size: 13px;
       line-height: 1.65;
-      color: #c9d1d9;
+      color: var(--text);
     }
 
     /* Assistant Output */
     .assistant-box {
-      border: 1px solid rgba(63,185,80,0.35);
-      background: #111820;
+      border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+      background: var(--surface);
       border-radius: 8px;
       padding: 14px 16px;
       margin-bottom: 10px;
@@ -929,10 +851,10 @@
     .markdown h1, .markdown h2, .markdown h3, .markdown h4 {
       margin: 18px 0 8px;
       line-height: 1.35;
-      color: #f0f6fc;
+      color: var(--text);
     }
     .markdown h1 { font-size: 20px; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
-    .markdown h2 { font-size: 17px; border-bottom: 1px solid #21262d; padding-bottom: 4px; }
+    .markdown h2 { font-size: 17px; border-bottom: 1px solid var(--border); padding-bottom: 4px; }
     .markdown h3 { font-size: 15px; }
     .markdown p { margin: 8px 0; }
     .markdown ul, .markdown ol { margin: 8px 0; padding-left: 22px; }
@@ -941,19 +863,19 @@
       margin: 8px 0;
       padding: 6px 12px;
       border-left: 3px solid var(--accent);
-      background: rgba(88,166,255,0.06);
-      color: #c9d1d9;
+      background: color-mix(in srgb, var(--accent) 6%, transparent);
+      color: var(--text);
     }
     .markdown code {
       font-family: var(--font-mono);
       font-size: 12.5px;
-      background: rgba(110,118,129,0.22);
+      background: color-mix(in srgb, var(--muted) 22%, transparent);
       padding: 2px 5px;
       border-radius: 4px;
     }
     /* NO overflow:auto/scroll/hidden inside .markdown — eliminates Chromium nested-scroller runaway selection autoscroll! */
     .markdown pre {
-      background: #090d12;
+      background: var(--surface-2);
       border: 1px solid var(--border);
       border-radius: 6px;
       padding: 10px 12px;
@@ -997,15 +919,15 @@
       margin: 12px 0;
       padding: 10px 12px;
       text-align: center;
-      background: rgba(255, 255, 255, 0.02);
-      border: 1px solid rgba(48, 54, 61, 0.7);
+      background: color-mix(in srgb, var(--surface-2) 2%, transparent);
+      border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
       border-radius: 6px;
     }
     .math-inline {
       display: inline;
     }
     .katex {
-      color: #f0f6fc;
+      color: var(--text);
       font-size: 1.04em;
     }
     .math-display .katex {
@@ -1014,51 +936,10 @@
     .katex-fallback {
       font-family: var(--font-mono);
       color: var(--cyan);
-      background: rgba(57,197,207,0.1);
+      background: color-mix(in srgb, var(--cyan) 10%, transparent);
       padding: 2px 6px;
       border-radius: 4px;
     }
-
-    /* Fixed Bottom Composer */
-    .composer {
-      position: fixed;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      z-index: 20;
-      border-top: 1px solid var(--border);
-      background: rgba(22, 27, 34, 0.96);
-      backdrop-filter: blur(8px);
-      padding: 10px 16px;
-      display: flex;
-      gap: 10px;
-      align-items: flex-end;
-    }
-    .composer textarea {
-      flex: 1;
-      resize: none;
-      min-height: 40px;
-      max-height: 140px;
-      background: var(--bg);
-      color: var(--text);
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 9px 12px;
-      font-family: var(--font-sans);
-      font-size: 13.5px;
-      line-height: 1.45;
-      outline: none;
-    }
-    .composer textarea:focus { border-color: var(--accent); }
-    .composer button.send-btn {
-      background: var(--accent);
-      color: #090d12;
-      border: none;
-      font-weight: 600;
-      padding: 10px 16px;
-      border-radius: 8px;
-    }
-    .composer button.send-btn:hover { opacity: 0.9; color: #090d12; }
 
     .empty-state {
       text-align: center;
@@ -1069,8 +950,8 @@
     }
     .live-err {
       color: var(--yellow);
-      background: rgba(210,153,34,0.1);
-      border: 1px solid rgba(210,153,34,0.35);
+      background: color-mix(in srgb, var(--yellow) 10%, transparent);
+      border: 1px solid color-mix(in srgb, var(--yellow) 35%, transparent);
       border-radius: 6px;
       padding: 8px 10px;
       font-size: 12px;
@@ -1079,8 +960,8 @@
     }
     .final-err {
       color: var(--red);
-      background: rgba(248,81,73,0.08);
-      border: 1px solid rgba(248,81,73,0.35);
+      background: color-mix(in srgb, var(--red) 8%, transparent);
+      border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
       border-radius: 6px;
       padding: 8px 10px;
       font-size: 12px;
@@ -1088,14 +969,22 @@
       margin-top: 8px;
     }
   </style>
+  <link rel="stylesheet" href="/vendor/bridge/appearance.css">
 </head>
 <body>
   <header id="topHeader">
     <div class="brand">
+      <button id="btnNav" class="icon-btn" aria-label="发言导航" aria-controls="navPane" title="发言导航 · Alt + ↑ / ↓">
+        <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg>
+      </button>
+      <button class="scene thumb" type="button" aria-label="查看主题插画"></button>
       <div class="logo">
+        <span id="instanceName">Codex Bridge</span>
         <span id="statusDot" class="dot starting"></span>
-        <span id="instanceName">codex1</span>
+        <span aria-live="polite" id="statusPill">连接中</span>
       </div>
+    </div>
+    <div id="configSlot">
       <span id="modelPill" class="pill model pill-readonly">gpt-6.3-astra</span>
       <span id="effortPill" class="pill effort pill-readonly">ultra</span>
       <span id="tierPill" class="pill tier pill-readonly" style="display:none">⚡ Fast</span>
@@ -1104,37 +993,72 @@
         <select id="effortSelect" class="pill-select effort" title="切换推理强度（low/medium/high/xhigh/max/ultra/persistent）"></select>
         <button id="btnFastTier" type="button" class="pill-toggle" title="切换 Fast 加速档（priority · 2x 速度）">⚡ Fast: 关</button>
       </div>
+    </div>
+    <div class="controls">
+      <button id="btnAutoScroll" class="active" title="自动跟随最新消息">跟随</button>
+      <button id="btnInterrupt" hidden class="danger">中断</button>
+      <button id="btnAppearance" aria-haspopup="dialog" title="外观与布局">
+        <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c2 0 2.5-1.8 1.7-3.1-1-1.8-.1-3.4 2-3.4H18c2 0 3-1.3 3-3C21 6.7 17 3 12 3Z"/><circle cx="7.5" cy="11" r=".8"/><circle cx="11" cy="7.7" r=".8"/><circle cx="15.6" cy="8.6" r=".8"/></svg>外观
+      </button>
+      <button id="btnMore" class="icon-btn" aria-expanded="false" aria-label="更多操作" title="更多操作" aria-controls="actions">
+        <svg viewBox="0 0 24 24"><path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.5"/></svg>
+      </button>
+    </div>
+    <section id="actions" hidden aria-label="会话操作">
+      <div id="mobileConfig"></div>
+      <div class="action-grid">
+        <button id="btnRaw" aria-controls="rawPane">原始事件流</button>
+        <button id="btnRetry">重试上一条</button>
+        <button id="btnExpandAll">展开工具</button>
+        <button id="btnCollapseAll">折叠工具</button>
+        <button id="btnRestart">重载/重启</button>
+      </div>
+      <div class="info">
       <span id="providerPill" class="pill" title="Active Codex Provider">provider: -</span>
-      <span id="statusPill" class="pill">starting</span>
       <span id="threadPill" class="pill" title="Thread ID">thread: -</span>
       <span id="tokenPill" class="pill" title="Token Usage">tokens: -</span>
       <span id="ssePill" class="pill sse-bad">SSE: connecting...</span>
-    </div>
-    <div class="controls">
-      <button id="btnNav" title="打开/收起我的发言边界跳转栏（Alt+↑ / Alt+↓ 快速跳上一条/下一条）">我的发言 (0)</button>
-      <button id="btnAutoScroll" class="active">自动滚动: 开</button>
-      <button id="btnExpandAll">展开工具</button>
-      <button id="btnCollapseAll">折叠工具</button>
-      <button id="btnRaw">原始事件流</button>
-      <button id="btnRetry">重试上一条</button>
-      <button id="btnRestart">重载/重启</button>
-      <button id="btnInterrupt" class="danger">中断</button>
-    </div>
+      </div>
+    </section>
   </header>
+  <div id="shade" hidden></div>
+  <dialog id="appearance" aria-labelledby="appearanceTitle">
+    <div class="dialog-title">
+      <h2 id="appearanceTitle">外观与布局</h2>
+      <button class="close icon-btn" aria-label="关闭外观设置">✕</button>
+    </div>
+    <div id="themes" aria-label="选择主题"></div>
+    <div class="settings">
+      <label>正文字号<input id="fontSize" type="range" min="13" max="22" step="1"><output for="fontSize"></output></label>
+      <label>内容宽度<input id="lineWidth" type="range" min="640" max="1600" step="40"><output for="lineWidth"></output></label>
+      <label>行距<input id="leading" type="range" min="1.4" max="2.2" step="0.1"><output for="leading"></output></label>
+    </div>
+    <div class="dialog-footer">
+      <button id="resetLayout">恢复默认</button>
+      <button id="viewScene">查看完整插画</button>
+      <button class="primary close">完成</button>
+    </div>
+  </dialog>
+  <dialog id="artwork" aria-label="主题插画">
+    <img alt="">
+    <button class="icon-btn close" aria-label="关闭插画">✕</button>
+  </dialog>
 
   <aside id="navPane" class="nav-pane hidden" aria-label="我的发言边界导航">
+    <div class="grip" id="navGrip" role="separator" tabindex="0" aria-label="调整导航宽度" aria-orientation="vertical"></div>
+    <button class="scene landscape" type="button" title="查看完整插画" aria-label="查看主题插画"></button>
     <div class="nav-header">
       <div class="nav-header-top">
-        <span class="nav-title">💬 发言边界跳转</span>
+        <span class="nav-title">发言导航</span>
         <div class="nav-step-group">
-          <button id="btnPrevMsg" type="button" class="mini-btn" title="跳到上一条发言边界 (Alt+↑)">↑ 上条</button>
-          <button id="btnNextMsg" type="button" class="mini-btn" title="跳到下一条发言边界 (Alt+↓)">↓ 下条</button>
-          <button id="btnCloseNav" type="button" class="mini-btn" title="收起侧栏">✕</button>
+          <button aria-label="上一条发言" id="btnPrevMsg" type="button" class="mini-btn" title="跳到上一条发言边界 (Alt+↑)">↑</button>
+          <button aria-label="下一条发言" id="btnNextMsg" type="button" class="mini-btn" title="跳到下一条发言边界 (Alt+↓)">↓</button>
+          <button aria-label="关闭导航" id="btnCloseNav" type="button" class="mini-btn" title="收起侧栏">✕</button>
         </div>
       </div>
       <div class="nav-toolbar">
         <div class="nav-filter-group">
-          <button id="btnFilterMine" type="button" class="nav-chip-btn active">仅我发言 (0)</button>
+          <button id="btnFilterMine" type="button" class="nav-chip-btn active">我的发言 (0)</button>
           <button id="btnFilterAll" type="button" class="nav-chip-btn">全部输入 (0)</button>
         </div>
         <span id="navPageStat" style="font-size:10.5px;font-family:var(--font-mono);color:var(--muted)">P1/1</span>
@@ -1146,29 +1070,33 @@
 
   <main class="main-pane">
     <div id="timeline" class="timeline">
-      <div class="empty-state">正在连接 codex1 实时流...</div>
+      <div class="empty-state">正在连接实时流…</div>
     </div>
   </main>
 
   <aside id="rawPane" class="raw-pane hidden">
+    <div class="grip" id="rawGrip" role="separator" tabindex="0" aria-label="调整事件栏宽度" aria-orientation="vertical"></div>
     <div class="raw-header">
       <span>实时 JSON-RPC / 工具事件流</span>
-      <span id="rawCount">0</span>
+      <span id="rawCount">0</span><button id="closeRaw" class="mini-btn" aria-label="关闭事件栏">✕</button>
     </div>
     <div id="rawList" class="raw-list"></div>
   </aside>
 
   <div id="composerBar" class="composer">
-    <textarea id="directInput" rows="1" placeholder="也可在此直接向 codex1 发消息（Cmd/Ctrl+Enter 发送）..."></textarea>
-    <button id="btnSend" class="send-btn">发送给 codex1</button>
+    <div class="input-wrap">
+      <div class="grip" id="inputGrip" role="separator" tabindex="0" aria-label="调整输入框高度" aria-orientation="horizontal"></div>
+      <textarea id="directInput" rows="1" aria-label="消息" placeholder="输入消息…"></textarea>
+      <button id="btnSend" disabled class="send-btn">发送</button>
+    </div>
   </div>
-
+  <script src="/vendor/bridge/appearance.js"></script>
   <script>
     let appState = null;
     let autoScroll = true;
     let stickyBottom = true;
-    let showNav = window.innerWidth >= 1060;
-    let showRaw = window.innerWidth >= 1600;
+    let showNav = innerWidth >= 980;
+    let showRaw = innerWidth >= 1600;
     let navFilter = "mine"; // "mine" | "all"
     let currentPage = 0;
     let followLatestPage = true;
@@ -1204,21 +1132,12 @@
 
     const el = (id) => document.getElementById(id);
 
-    function syncRawLayout() {
-      const pane = el("rawPane");
-      const nav = el("navPane");
-      const headerH = el("topHeader")?.getBoundingClientRect().height || 52;
-      pane.style.top = headerH + "px";
-      pane.classList.toggle("hidden", !showRaw);
-      el("btnRaw").classList.toggle("active", showRaw);
-      document.body.classList.toggle("raw-open", showRaw);
-      if (nav) {
-        nav.style.top = headerH + "px";
-        nav.classList.toggle("hidden", !showNav);
-        if (el("btnNav")) el("btnNav").classList.toggle("active", showNav);
-        document.body.classList.toggle("nav-open", showNav);
-      }
-    }
+    const layout = bridgeAppearance({
+      panes: () => ({nav: showNav, raw: showRaw}),
+      setPanes(nav, raw) { showNav = nav; showRaw = raw; },
+      follow: scrollToBottomIfAllowed,
+    });
+    function syncRawLayout() { layout.sync(); }
 
     function isNearBottom() {
       const doc = document.documentElement;
@@ -1234,14 +1153,15 @@
 
     function updateAutoScrollBtn() {
       const btn = el("btnAutoScroll");
+      btn.setAttribute("aria-pressed", String(autoScroll && stickyBottom));
       if (!autoScroll) {
-        btn.textContent = "自动滚动: 关";
+        btn.textContent = "跟随关";
         btn.classList.remove("active");
       } else if (!stickyBottom) {
-        btn.textContent = "自动滚动: 已暂停";
+        btn.textContent = "到最新";
         btn.classList.remove("active");
       } else {
-        btn.textContent = "自动滚动: 开";
+        btn.textContent = "跟随中";
         btn.classList.add("active");
       }
     }
@@ -1418,7 +1338,7 @@
         });
       }
     }, { passive: true });
-    window.addEventListener("resize", syncRawLayout);
+
 
     function esc(str) {
       return String(str ?? "")
@@ -1519,7 +1439,7 @@
 
     // Markdown + Dual-LaTeX renderer:
     // Supports BOTH TeX style (\[...\], \(...\)) AND Dollar style ($$...$$, $...$)
-    function renderMarkdown(md) {
+    function renderMarkdown(md, itemId) {
       if (!md) return "";
       const codeBlocks = [];
       const inlineCodes = [];
@@ -1537,7 +1457,20 @@
         return `\u0000IMATH${idx}\u0000`;
       };
 
-      let text = String(md).replace(/\r\n/g, "\n");
+      const links = [];
+      let text = bridgeLinks(String(md), ({label, target, external, index}) => {
+        const title = esc(target);
+        const caption = esc(label).replace(/`([^`]+)`/g, "<code>$1</code>");
+        if (external) {
+          links.push(`<a href="${title}" target="_blank" rel="noopener noreferrer">${caption}</a>`);
+        } else if (itemId && !el("phones")) {
+          const query = new URLSearchParams({item: itemId, link: index});
+          links.push(`<a class="reply-file" href="/api/file?${esc(query)}" title="${title}" target="_blank" rel="noopener noreferrer">${caption}</a>`);
+        } else {
+          links.push(`<button type="button" class="copy-path" data-path="${title}" title="${title}">${caption} · 复制路径</button>`);
+        }
+        return `\u0000LINK${links.length - 1}\u0000`;
+      }).replace(/\r\n/g, "\n");
 
       // 1. Protect fenced code blocks first
       text = text.replace(/```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
@@ -1577,9 +1510,7 @@
         let out = esc(s);
         out = out.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
         out = out.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-        // Links: [label](https://...) or [label](<path>)
-        out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:var(--accent)">$1</a>');
-        out = out.replace(/\[([^\]]+)\]\(&lt;([^&]+)&gt;\)/g, '<span style="color:var(--cyan)" title="$2">$1</span>');
+        out = out.replace(/\u0000LINK(\d+)\u0000/g, (_, i) => links[i]);
         return restorePlaceholders(out);
       };
 
@@ -1772,7 +1703,7 @@
         for (const ef of effortList) {
           const opt = document.createElement("option");
           opt.value = ef;
-          opt.textContent = "effort: " + ef;
+          opt.textContent = ef;
           effortSel.appendChild(opt);
         }
       }
@@ -1847,6 +1778,7 @@
       const curTier = appState.serviceTier || null;
       const isFast = isFastTier(curTier);
       el("instanceName").textContent = appState.instanceName || "codex1";
+      el("instanceName").title = el("instanceName").textContent;
       el("modelPill").textContent = appState.model || "-";
       el("effortPill").textContent = "effort: " + (appState.effort || "-");
       const tierPill = el("tierPill");
@@ -1859,7 +1791,7 @@
       const lastError = typeof appState.lastError === "string"
         ? appState.lastError
         : appState.lastError?.error?.message || "";
-      el("statusPill").textContent = appState.status === "error" ? "会话启动失败" : appState.status || "-";
+      el("statusPill").textContent = ({ready:"就绪", running:"运行中", starting:"启动中", error:"启动失败", exited:"已退出"})[appState.status] || appState.status || "-";
       el("statusPill").title = lastError;
       el("statusDot").className = "dot " + (appState.status || "");
       el("threadPill").textContent = "thread: " + (appState.threadId ? appState.threadId.slice(0, 14) + "..." : "-");
@@ -1874,17 +1806,18 @@
       }
       const sendBtn = el("btnSend");
       const inputBox = el("directInput");
+      el("btnInterrupt").hidden = !appState.activeTurnId && appState.status !== "running";
       sendBtn.disabled = !appState.threadId || !["ready", "running"].includes(appState.status);
       if (appState.status === "running") {
-        sendBtn.textContent = "插话打断";
+        sendBtn.textContent = "插话";
         sendBtn.classList.add("steer-mode");
-        inputBox.placeholder = "codex1 正在输出：现在发送将直接插话打断并引导当前回答（Cmd/Ctrl+Enter）...";
+        inputBox.placeholder = "正在生成，发送消息可插话…";
       } else {
-        sendBtn.textContent = "发送给 codex1";
+        sendBtn.textContent = "发送";
         sendBtn.classList.remove("steer-mode");
         inputBox.placeholder = appState.status === "error" && lastError
           ? lastError
-          : `也可在此直接向 ${appState.instanceName || "Codex"} 发消息（Cmd/Ctrl+Enter 发送）...`;
+          : `发给 ${appState.instanceName || "Codex"}　⌘ / Ctrl + Enter 发送`;
       }
       syncConfigControls();
       syncRawLayout();
@@ -2377,9 +2310,9 @@
 
       const mineCount = cachedNavMine.length;
       const allCount = cachedNavAll.length;
-      if (btnNav) btnNav.textContent = `我的发言 (${mineCount})`;
+      if (btnNav) btnNav.title = `发言导航 · 我的发言 ${mineCount} 条 · Alt + ↑ / ↓`;
       if (btnMine) {
-        btnMine.textContent = `仅我发言 (${mineCount})`;
+        btnMine.textContent = `我的发言 (${mineCount})`;
         btnMine.classList.toggle("active", navFilter === "mine");
       }
       if (btnAll) {
@@ -2409,11 +2342,11 @@
       navList.innerHTML = entries
         .map((en, idx) => {
           const isAct = en.anchorId === activeNavAnchorId;
-          const tagLabel = en.kind === "steer" ? "⚡ 插话" : en.kind === "mine" ? `#${en.seqMine} 我发言` : `#${en.seqAll} 代理转达`;
+          const tagLabel = en.kind === "steer" ? "⚡ 插话" : en.kind === "mine" ? `#${en.seqMine} 我` : `#${en.seqAll} 代理转达`;
           return `
             <button type="button" class="nav-item ${en.kind === "steer" ? "is-steer" : ""} ${isAct ? "active" : ""}" data-nav-idx="${idx}" data-anchor-id="${esc(en.anchorId)}">
               <div class="nav-item-meta">
-                <span><span class="nav-tag ${esc(en.kind)}">${esc(tagLabel)}</span> · T${en.turnNo}</span>
+                <span><span class="nav-tag ${esc(en.kind)}">${esc(tagLabel)}</span> · 第 ${en.turnNo} 轮</span>
                 <span>${multiPage || en.pageIdx !== currentPage ? `<span class="nav-page-pill">P${en.pageIdx + 1}</span> ` : ""}${esc(fmtTime(en.time))}</span>
               </div>
               <div class="nav-item-preview">${esc(en.preview)}</div>
@@ -2437,6 +2370,7 @@
           break;
         }
       }
+      if (isNearBottom()) chosen = boundaries[boundaries.length - 1].id;
       if (chosen && chosen !== activeNavAnchorId) {
         activeNavAnchorId = chosen;
         const navList = el("navList");
@@ -2483,7 +2417,7 @@
         renderNavSidebar();
       }
 
-      if (window.innerWidth < 1060 && showNav) {
+      if (layout.overlay() && showNav) {
         showNav = false;
         syncRawLayout();
       }
@@ -2591,7 +2525,7 @@
                   <span class="card-meta">${fmtTime(m.completedAt || m.startedAt)}</span>
                 </div>
               </div>
-              <div class="markdown" data-live-field="text">${renderMarkdown(rawText)}</div>
+              <div class="markdown" data-live-field="text">${renderMarkdown(rawText, m.id)}</div>
               ${showFootCopy ? `<div class="assistant-foot"><button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(m.id)}" data-copy-key="${esc(copyKey)}">复制结论全文</button></div>` : ""}
             </div>
           `;
@@ -2735,7 +2669,7 @@
         const imgPath = item.raw?.path || "";
         const base = imgPath.split("/").pop() || imgPath || "image";
         return `
-          <div class="subagent-chip" data-item-id="${esc(item.id)}" style="border-color:rgba(57,197,207,0.28);background:rgba(57,197,207,0.04)">
+          <div class="subagent-chip" data-item-id="${esc(item.id)}" style="border-color:color-mix(in srgb, var(--cyan) 28%, transparent);background:color-mix(in srgb, var(--cyan) 4%, transparent)">
             <span class="chip-main"><span class="badge tool">IMAGE</span> 查看图片 ${esc(base)} <span style="opacity:0.7">${esc(imgPath)}</span></span>
             <span>${fmtTime(item.completedAt || item.startedAt)}</span>
           </div>
@@ -2746,20 +2680,20 @@
         const hasLaterMessage = allItems.slice(itemIdx + 1).some((x) => x.type === "userMessage" || x.type === "agentMessage");
         const isInterrupted = item.status === "interrupted" || (item.status !== "completed" && (hasLaterMessage || turn?.status === "completed" || turn?.status === "interrupted"));
         const isLive = !isInterrupted && item.status !== "completed";
-        const statusText = isInterrupted ? "· 已被插话打断" : isLive ? "· 实时生成中..." : "· 已完成";
+        const statusText = isInterrupted ? "· 已被插话打断" : isLive ? "· 实时生成中..." : "· 完成";
         const rawText = item.text || "";
         const copyKey = registerCopy("msg:" + item.id, rawText);
         const showFootCopy = rawText.length > 480 || rawText.split("\n").length > 10;
         return `
           <div class="assistant-box ${isInterrupted ? "interrupted-box" : ""}" data-item-id="${esc(item.id)}">
             <div class="assistant-label">
-              <span>codex1 输出 ${statusText}</span>
+              <span>${esc(appState.instanceName)} ${statusText}</span>
               <div class="label-actions">
                 <button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(item.id)}" data-copy-key="${esc(copyKey)}">复制原文</button>
                 <span class="card-meta">${fmtTime(item.completedAt || item.startedAt)}</span>
               </div>
             </div>
-            <div class="markdown" data-live-field="text">${renderMarkdown(rawText || "(等待输出...)")}</div>
+            <div class="markdown" data-live-field="text">${renderMarkdown(rawText || "(等待输出...)", item.id)}</div>
             ${showFootCopy ? `<div class="assistant-foot"><button type="button" class="mini-btn copy-reply-btn" data-copy-item="${esc(item.id)}" data-copy-key="${esc(copyKey)}">复制原文</button></div>` : ""}
           </div>
         `;
@@ -2896,7 +2830,7 @@
       return `
         <nav class="pager-bar ${isBottom ? "pager-bottom" : ""}" aria-label="分页导航">
           <div class="pager-info">
-            <span class="pager-title">📄 第 ${page.pageIdx + 1} / ${totalPages} 页${isLivePage ? "（实时页）" : "（历史归档页）"}</span>
+            <span class="pager-title">第 ${page.pageIdx + 1} / ${totalPages} 页${isLivePage ? "（实时页）" : "（历史归档页）"}</span>
             <span>Turn #${firstGroupNo}–#${lastGroupNo}</span>
             <span class="pager-meter" title="单页加载上限 = 当前基准长度 1.30x（${PAGE_CAP_13X.chars.toLocaleString()} 字符 / ${PAGE_CAP_13X.items} 条目 / ${PAGE_CAP_13X.groups} 主轮次）">
               <span>单页负载 ${loadX.toFixed(2)}× / 1.30× (${pctOfCap}%)</span>
@@ -2911,7 +2845,7 @@
                   ${!isBottom && page.pageIdx > 0 ? `<button type="button" class="mini-btn" data-page-nav="prev-tail" title="切到上一页底部，方便连续向上回看">↑ 接上页末尾</button>` : ""}
                   ${pageButtons.join("")}
                   <button type="button" class="mini-btn" data-page-nav="next" ${isLivePage ? "disabled" : ""}>下一页 →</button>
-                  ${!isLivePage ? `<button type="button" class="mini-btn" data-page-nav="live" style="color:var(--green);border-color:rgba(63,185,80,0.5)">⚡ 最新实时页</button>` : ""}
+                  ${!isLivePage ? `<button type="button" class="mini-btn" data-page-nav="live" style="color:var(--green);border-color:color-mix(in srgb, var(--green) 50%, transparent)">⚡ 最新实时页</button>` : ""}
                 `
                 : `<span style="font-size:11px;color:var(--muted);font-family:var(--font-mono)">超出 1.30× 自动分页</span>`
             }
@@ -3006,15 +2940,15 @@
       return `
         <section class="turn" data-turn-idx="${g.parentTurnIdx}" data-slice-key="${esc(sl.sliceKey)}">
           <div class="turn-head">
-            <span>Turn #${idx + 1}${partLabel}${subBadge} · ${esc(turn.id ? turn.id.slice(0, 12) : "pending")} · 发送于 ${fmtTime(turn.sentAt || turn.startedAt)}</span>
-            <span class="turn-status ${esc(turn.status || "")}">${esc(turn.status || "running")}</span>
+            <span title="${esc(turn.id)}">第 ${idx + 1} 轮${partLabel}${subBadge} · ${fmtTime(turn.sentAt || turn.startedAt)}</span>
+            <span class="turn-status ${esc(turn.status || "")}">${esc(({completed:"已完成",running:"进行中",failed:"失败",interrupted:"已中断",sending:"发送中"})[turn.status] || turn.status || "进行中")}</span>
           </div>
           ${
             sl.includePrompt && effectivePrompt !== null && effectivePrompt !== undefined
               ? `
                 <div class="prompt-box js-msg-boundary" id="${esc(promptAnchorId)}">
                   <div class="prompt-label">
-                    <span>发送内容（${esc(effectiveSender)}）</span>
+                    <span>${isDirectUserSender(effectiveSender) ? "我" : esc(effectiveSender)}</span>
                     <div class="label-actions">
                       <button type="button" class="mini-btn copy-reply-btn" data-copy-turn-idx="${g.parentTurnIdx}" data-copy-key="${esc(promptCopyKey)}">复制</button>
                       <span>${fmtTime(turn.sentAt)}</span>
@@ -3026,7 +2960,7 @@
               : (sl.partIdx > 0 ? `<div style="font-size:11.5px;color:var(--muted);margin-bottom:10px;font-family:var(--font-mono)">↳ 接 Turn #${idx + 1} 上一段...</div>` : "")
           }
           ${subOverviewHtml}
-          <div class="items-stack">${itemsHtml || '<div style="font-size:12px;color:var(--muted)">等待 codex1 响应...</div>'}${pendingSteerHtml}</div>
+          <div class="items-stack">${itemsHtml || '<div style="font-size:12px;color:var(--muted)">等待响应…</div>'}${pendingSteerHtml}</div>
           ${
             sl.includeTailState && turn.liveError
               ? `<div class="live-err">⚠️ ${esc(turn.liveError.message || JSON.stringify(turn.liveError))}${turn.liveError.additionalDetails ? " — " + esc(turn.liveError.additionalDetails) : ""}</div>`
@@ -3059,7 +2993,7 @@
         cachedNavMine = [];
         itemIdToPageIdx.clear();
         renderNavSidebar();
-        container.innerHTML = `<div class="empty-state">codex1 已就绪（${esc(appState?.status || "starting")}），等待发送第一条指令...</div>`;
+        container.innerHTML = `<div class="empty-state">${esc(appState?.instanceName || "Codex")} 已就绪（${esc(appState?.status || "starting")}），等待发送第一条指令...</div>`;
         return;
       }
 
@@ -3174,7 +3108,7 @@
         const target = node.querySelector('[data-live-field="text"]');
         if (target) {
           copyRegistry.set("msg:" + item.id, item.text || "");
-          target.innerHTML = renderMarkdown(item.text || "");
+          target.innerHTML = renderMarkdown(item.text || "", item.id);
           scrollToBottomIfAllowed();
           return true;
         }
@@ -3205,6 +3139,16 @@
 
     // Event delegation for Copy, Pagination, Sub-Agent jumps & Large Output expansion
     el("timeline").addEventListener("click", async (e) => {
+      const pathBtn = e.target.closest(".copy-path");
+      if (pathBtn) {
+        try {
+          await navigator.clipboard.writeText(pathBtn.dataset.path);
+          const label = pathBtn.innerHTML;
+          pathBtn.textContent = "已复制路径";
+          setTimeout(() => { pathBtn.innerHTML = label; }, 1500);
+        } catch { prompt("本机文件路径", pathBtn.dataset.path); }
+        return;
+      }
       const pageBtn = e.target.closest("[data-goto-page]");
       if (pageBtn) {
         switchToPage(Number(pageBtn.dataset.gotoPage), "top");
@@ -3330,6 +3274,7 @@
       renderScheduled = true;
       requestAnimationFrame(() => {
         renderScheduled = false;
+        if (!appState) return; // Phone switched rooms before this frame.
         updateHeader();
         renderTimeline();
       });
@@ -3370,16 +3315,19 @@
       const es = new EventSource("/api/events");
       es.onopen = () => {
         el("ssePill").textContent = "SSE: live";
+        el("statusDot").title = "实时连接正常";
         el("ssePill").className = "pill sse-ok";
       };
       es.onerror = () => {
         el("ssePill").textContent = "SSE: reconnecting...";
+        el("statusDot").title = "正在重新连接";
         el("ssePill").className = "pill sse-bad";
       };
 
       function acceptThread(next) {
         if (!appState?.threadId || next.threadId === appState.threadId) return true;
         es.close?.();
+        el("statusPill").textContent = "线程已变化";
         el("ssePill").textContent = "端口对应的线程已变化，请刷新核对";
         el("ssePill").className = "pill sse-bad";
         return false;
@@ -3484,6 +3432,7 @@
     if (el("btnNav")) {
       el("btnNav").onclick = () => {
         showNav = !showNav;
+        if (showNav && layout.overlay()) showRaw = false;
         syncRawLayout();
       };
     }
@@ -3555,6 +3504,7 @@
 
     el("btnRaw").onclick = () => {
       showRaw = !showRaw;
+      if (showRaw && layout.overlay()) showNav = false;
       syncRawLayout();
     };
 
@@ -3661,7 +3611,7 @@
       } finally {
         desktopSendPending = false;
       }
-      if (box.value === draft) box.value = "";
+      if (box.value === draft) { box.value = ""; layout.resizeInput(); }
       stickyBottom = true;
       followLatestPage = true;
       if (cachedPages.length > 0 && currentPage !== cachedPages.length - 1) {

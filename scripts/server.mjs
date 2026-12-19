@@ -1,3 +1,4 @@
+import {replyFile} from "./reply-file.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -1187,6 +1188,7 @@ const STATIC_MIME = {
   ".ttf": "font/ttf",
   ".svg": "image/svg+xml",
   ".png": "image/png",
+  ".webp": "image/webp",
   ".json": "application/json; charset=utf-8",
 };
 const VENDOR_ROOT = path.resolve(__dirname, "vendor");
@@ -1212,7 +1214,7 @@ const server = http.createServer(async (req, res) => {
     const ext = path.extname(resolved).toLowerCase();
     res.writeHead(200, {
       "Content-Type": STATIC_MIME[ext] || "application/octet-stream",
-      "Cache-Control": "public, max-age=86400",
+      "Cache-Control": rel.startsWith("bridge/") ? "no-cache" : "public, max-age=86400",
     });
     fs.createReadStream(resolved).pipe(res);
     return;
@@ -1231,6 +1233,10 @@ const server = http.createServer(async (req, res) => {
       res.end("Failed to load index.html: " + err.message);
     }
     return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/file") {
+    return replyFile(req, res, url.searchParams, state.turns, WORKDIR, requestedDataDir);
   }
 
   if (req.method === "GET" && pathname === "/api/state") {

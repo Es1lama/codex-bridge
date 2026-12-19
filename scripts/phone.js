@@ -68,15 +68,11 @@
       }
       queueMicrotask(receive);return es;
     }
-    function resizeInput(){
-      box.style.height='auto';box.style.height=box.scrollHeight+2+'px';
-      document.documentElement.style.setProperty('--bar',el('composerBar').offsetHeight+'px');
-    }
     function selectRoom(i){
       if(busy||i===selected)return;
       if(selected>=0)drafts[selected]=box.value;
       connection?.abort();selected=i;appState=null;online=false;
-      box.value=drafts[i]||'';resizeInput();
+      box.value=drafts[i]||'';layout.resizeInput();
       sessionStorage.setItem('bridge.room',String(i));
       pendingDeltaItems.clear();openDetailsState.clear();copyRegistry.clear();
       window.getSelection()?.removeAllRanges();stickyBottom=true;isPointerDown=false;
@@ -101,7 +97,7 @@
         const response=await call(route,{room:selected,id,steer,text,last:last?.id});
         const result=await response.json();
         if(result.ok===false)throw Error(result.error||'未完成');
-        if(route==='send'&&box.value===text){box.value='';resizeInput();}
+        if(route==='send'&&box.value===text){box.value='';layout.resizeInput();}
         if(route==='send'||route==='retry'){stickyBottom=true;updateAutoScrollBtn();scrollToBottomIfAllowed();}
       }catch(err){alert(err.message+'。请核对会话记录，避免重复操作。')}
       finally{busy=false;phoneHeader();}
@@ -110,27 +106,11 @@
     el('btnInterrupt').onclick=()=>act('interrupt');
     el('btnRetry').onclick=()=>act('retry');
     el('btnRestart').onclick=()=>act('restart');
-    el('closeRaw').onclick=()=>{showRaw=false;syncRawLayout()};
-    el('more').onclick=()=>{
-      const m=el('phoneMenu');m.hidden=!m.hidden;
-      el('more').setAttribute('aria-expanded',String(!m.hidden));el('more').textContent=m.hidden?'更多':'收起';syncRawLayout();
-    };
     el('logout').onclick=async()=>{
       if(!busy&&confirm('解除这台手机的配对？再次使用需要在 Mac 验证。')){
         try{await call('logout');unpair()}catch(err){alert(err.message)}
       }
     };
-    box.oninput=resizeInput;
-    function keyboard(){
-      const v=window.visualViewport;
-      const typing=document.activeElement===box;
-      document.body.classList.toggle('typing',typing);
-      const px=typing&&v&&v.scale===1?Math.max(0,innerHeight-v.height-v.offsetTop):0;
-      document.documentElement.style.setProperty('--keyboard',px+'px');syncRawLayout();
-    }
-    box.onfocus=box.onblur=keyboard;
-    window.visualViewport?.addEventListener('resize',keyboard);
-    window.visualViewport?.addEventListener('scroll',keyboard);
     window.addEventListener('storage',e=>{if(e.key===key&&e.newValue!==identity)unpair()});
     window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
     document.addEventListener('visibilitychange',()=>{

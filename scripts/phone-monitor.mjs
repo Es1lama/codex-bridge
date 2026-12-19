@@ -10,12 +10,10 @@ function edit(start, end, replacement){
   if(a<0||b<0)throw Error('Monitor template has changed: '+start);
   page=page.slice(0,a)+replacement+page.slice(b);
 }
-edit('initial-scale=1.0',null,'initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content');
 edit('</style>',null,load('./phone.css')+'\n</style>');
 edit('<header id="topHeader">',null,`<header id="topHeader">
-  <nav id="phones" aria-label="会话"><div id="rooms"></div><button id="more" aria-expanded="false">更多</button></nav>
-  <div id="phoneMenu" hidden><small id="expiry"></small><button id="logout" class="danger">解除配对</button></div>`);
-edit('<span id="rawCount">0</span>',null,'<span id="rawCount">0</span><button id="closeRaw">关闭</button>');
+  <nav id="phones" aria-label="会话"><div id="rooms"></div></nav>`);
+edit('<div class="info">',null,'<div id="phoneMenu"><small id="expiry"></small><button id="logout" class="danger">解除配对</button></div><div class="info">');
 edit('new EventSource("/api/events")',null,'phoneStream()');
 edit('    el("btnInterrupt").onclick', '    el("btnSend").onclick',load('./phone.js')+'\n');
 edit('    connectSSE();',null,'    startPhone();');
@@ -23,19 +21,16 @@ edit('      syncRawLayout();\n    }\n\n    function registerCopy',null,'      ph
 // index.html now natively handles incremental per-slice DOM reuse, sub-agent grouping & 1.3x pagination.
 edit('        appState = snapshot;',null,'        copyRegistry.clear();cachedPages=[];currentPage=0;followLatestPage=true;appState = snapshot;');
 edit('        appState.turns = JSON.parse(e.data);',null,'        appState.turns = JSON.parse(e.data);');
-edit('        <span>codex1 输出',null,'        <span>${esc(appState.instanceName)} 输出');
-edit('codex1 已就绪',null,'${esc(appState.instanceName)} 已就绪');
-edit('等待 codex1 响应...',null,'等待响应...');
-edit('正在连接 codex1 实时流...',null,'正在连接实时流…');
 export function monitor(nonce){
   return page.replaceAll('<script','<script nonce="'+nonce+'"');
 }
-const types={js:'text/javascript',css:'text/css',woff2:'font/woff2',woff:'font/woff',ttf:'font/ttf'};
+const types={webp:'image/webp',js:'text/javascript',css:'text/css',woff2:'font/woff2',woff:'font/woff',ttf:'font/ttf'};
 export function asset(req,res){
-  if(!/^\/vendor\/katex\/(katex\.min\.(js|css)|fonts\/KaTeX_[A-Za-z0-9_-]+\.(woff2?|ttf))$/.test(req.url))return false;
+  const ui = /^\/vendor\/bridge\/(?:links\.js|appearance\.(?:css|js)|(?:cat|doll|race|witch)\.webp)$/.test(req.url);
+  if(!ui && !/^\/vendor\/katex\/(katex\.min\.(js|css)|fonts\/KaTeX_[A-Za-z0-9_-]+\.(woff2?|ttf))$/.test(req.url))return false;
   const file=new URL('.'+req.url,import.meta.url);
   if(!fs.existsSync(file))return false;
-  res.writeHead(200,{'Content-Type':types[req.url.split('.').pop()],'Cache-Control':'private, max-age=86400','X-Content-Type-Options':'nosniff'});
+  res.writeHead(200,{'Content-Type':types[req.url.split('.').pop()],'Cache-Control':ui?'no-cache':'private, max-age=86400','X-Content-Type-Options':'nosniff'});
   res.end(fs.readFileSync(file));return true;
 }
 

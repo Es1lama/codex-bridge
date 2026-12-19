@@ -50,7 +50,7 @@ for line in sys.stdin:
 """
 
 
-class ThreadBindingTest(unittest.TestCase):
+class BridgeFixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -94,6 +94,8 @@ class ThreadBindingTest(unittest.TestCase):
             rows = (json.loads(line) for line in events)
             return [r["payload"]["method"] for r in rows if r["kind"] == "rpc_out"]
 
+
+class ThreadBindingTest(BridgeFixture):
     def test_fresh_creates_once_and_foreign_thread_events_cannot_change_binding(self):
         self.start("--fresh")
         self.assertEqual(self.health()["threadId"], THREAD)

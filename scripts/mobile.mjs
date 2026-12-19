@@ -45,7 +45,7 @@ function serve(admin){
     const send=(code,data={},type='application/json')=>{
       res.writeHead(code,{'Cache-Control':'no-store','Content-Type':type+'; charset=utf-8',
         'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
-        'Content-Security-Policy':"default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
+        'Content-Security-Policy':"default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; script-src 'nonce-"+nonce+"'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"});
       res.end(type==='text/html'?data:JSON.stringify(data));
     };
     try{
